@@ -90,6 +90,7 @@ export async function rotasLgpd(req, caminho, corpo, u) {
       const cli = await linha(
         `UPDATE clientes
          SET nome = $2, cpf_cnpj = NULL, telefone = NULL, email = NULL, endereco = NULL,
+             logradouro = NULL, numero = NULL, cep = NULL, estado_civil = NULL, rg = NULL,
              observacoes = 'Dados pessoais anonimizados a pedido do titular (LGPD art. 18). Registros processuais mantidos por dever legal de guarda.',
              whatsapp_autorizado = false, whatsapp_autorizado_em = NULL, ativo = false, atualizado_em = now()
          WHERE id = $1

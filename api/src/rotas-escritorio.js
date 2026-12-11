@@ -34,14 +34,26 @@ function documento(v, tipo) {
 const escLike = (s) => s.replace(/[%_\\]/g, '\\$&');
 
 // ---------- leitura de corpo de cada entidade ----------
-async function corpoCliente(c, u, parcial = false) {
+async function corpoCliente(c, u, parcial = false, atual = null) {
   const tipo = opcao(c.tipo_pessoa, ['PF', 'PJ'], { campo: 'tipo de pessoa', padrao: parcial ? undefined : 'PF' });
   const out = {};
   if (!parcial || c.nome !== undefined) out.nome = texto(c.nome, { campo: 'o nome', max: 200, obrigatorio: true });
   if (tipo !== undefined && tipo !== null) out.tipo_pessoa = tipo;
   if (c.cpf_cnpj !== undefined) out.cpf_cnpj = documento(c.cpf_cnpj, tipo || c.tipo_atual || 'PF');
-  for (const [k, max] of [['telefone', 30], ['email', 200], ['endereco', 400], ['observacoes', 5000]]) {
+  for (const [k, max] of [
+    ['telefone', 30], ['email', 200], ['logradouro', 200], ['numero', 40], ['cep', 9],
+    ['estado_civil', 40], ['rg', 20], ['observacoes', 5000],
+  ]) {
     if (c[k] !== undefined) out[k] = texto(c[k], { campo: k, max });
+  }
+  // endereço "de uma linha" (compatibilidade: petições, WhatsApp e exportação LGPD leem a coluna endereco):
+  // remontado a partir do logradouro/número/CEP sempre que algum deles muda, completando com o que já estava salvo.
+  if (out.logradouro !== undefined || out.numero !== undefined || out.cep !== undefined) {
+    const logradouro = out.logradouro !== undefined ? out.logradouro : atual?.logradouro;
+    const numero = out.numero !== undefined ? out.numero : atual?.numero;
+    const cep = out.cep !== undefined ? out.cep : atual?.cep;
+    const linha1 = [logradouro, numero].filter(Boolean).join(', ');
+    out.endereco = [linha1, cep ? `CEP ${cep}` : null].filter(Boolean).join(' - ') || null;
   }
   if (c.responsavel_id !== undefined) out.responsavel_id = await exigirMembro(inteiro(c.responsavel_id, { campo: 'responsável' }), u.conta_id);
   if (c.ativo !== undefined) out.ativo = booleano(c.ativo, true);
@@ -141,7 +153,7 @@ export async function rotasEscritorio(req, caminho, corpo, u, params) {
       return [200, { cliente: atual, processos, documentos_pendentes: documentos, tarefas }];
     }
     if (m === 'PATCH') {
-      const c = await corpoCliente({ ...corpo, tipo_atual: corpo.tipo_pessoa || atual.tipo_pessoa }, u, true);
+      const c = await corpoCliente({ ...corpo, tipo_atual: corpo.tipo_pessoa || atual.tipo_pessoa }, u, true, atual);
       // Telefone trocado por quem não é advogado (secretaria, estagiário) derruba a autorização do WhatsApp: sem isso,
       // pôr o próprio número num cliente autorizado fazia a IA mandar o andamento dos processos para quem trocou.
       // O advogado responde pela troca e mantém (ou ajusta) a autorização.
