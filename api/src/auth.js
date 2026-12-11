@@ -207,6 +207,10 @@ export async function rotasAuth(req, res, caminho, corpo) {
       await cliente.query('BEGIN');
       if ((await cliente.query('SELECT 1 FROM usuarios WHERE lower(email) = $1', [mail])).rowCount) falha(409, 'Já existe uma conta com este e-mail.');
       const conta = (await cliente.query('INSERT INTO contas (nome) VALUES ($1) RETURNING id, nome', [escritorio])).rows[0];
+      // toda conta nasce com uma carteira própria: quem nunca precisar de mais de uma nem percebe que existe.
+      // carteiras tem RLS, então a conexão precisa de app.conta_id definido antes do insert (só nesta transação).
+      await cliente.query("SELECT set_config('app.conta_id', $1, true)", [String(conta.id)]);
+      await cliente.query("INSERT INTO carteiras (conta_id, nome, tipo) VALUES ($1, 'Meu escritório', 'propria')", [conta.id]);
       usuario = (await cliente.query(`INSERT INTO usuarios (conta_id, nome, email, senha_hash, papel, oab)
         VALUES ($1, $2, $3, $4, 'dono', $5) RETURNING id, conta_id, nome, email, papel, oab`, [conta.id, nome, mail, hash, oab])).rows[0];
       usuario.conta_nome = conta.nome;

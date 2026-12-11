@@ -6,6 +6,7 @@ import { data, falha, inteiro, opcao, texto } from './http.js';
 import { exigirFaturar } from './rotas-cobranca.js';
 import { hoje } from './datas.js';
 import { registrarAuditoria } from './auditoria.js';
+import { calcularRepassesDoPagamento } from './rotas-carteiras.js';
 
 const MAX_TOTAIS = 20000; // linhas lidas para somar os totais (a lista devolve só a primeira página)
 
@@ -201,6 +202,8 @@ export async function rotasHonorarios(req, caminho, corpo, u, params) {
       if (valorTotal > 0 && soma >= valorTotal) {
         await query(`UPDATE honorarios SET situacao = 'quitado', atualizado_em = now() WHERE id = $1`, [id]);
       }
+      // cliente numa carteira com repasse configurado: guarda o retrato do que cabe a cada parte neste pagamento
+      await calcularRepassesDoPagamento({ pagamentoId: novo.id, clienteId: h.cliente_id, valorCentavos });
       return novo;
     });
     const atualizado = formatarContrato(await linha(`${SELECT_HONORARIO} WHERE h.id = $1`, [id]), hoje());

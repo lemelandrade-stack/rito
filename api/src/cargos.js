@@ -127,7 +127,8 @@ const REGRAS = [
   [/^\/api\/(processos|prazos|movimentacoes|compartilhamentos|tribunais|consultas|monitoramento|coletor|mni)(\/|$)/, 'processos'],
   [/^\/api\/(intimacoes|oabs)(\/|$)/, 'intimacoes'],
   [/^\/api\/(pecas|peticoes|legislacao)(\/|$)/, 'pecas'],
-  [/^\/api\/(honorarios|despesas|faturas|apontamentos|financeiro|faturamento|tabelas-honorarios|tipos-despesa|tipos-atividade|categorias-profissionais)(\/|$)/, 'financeiro'],
+  [/^\/api\/carteiras$/, null, ['GET']], // nome/cor das carteiras para escolher no cadastro do cliente (sem valores)
+  [/^\/api\/(honorarios|despesas|faturas|apontamentos|financeiro|faturamento|tabelas-honorarios|tipos-despesa|tipos-atividade|categorias-profissionais|carteiras|repasses)(\/|$)/, 'financeiro'],
   [/^\/api\/(relatorios|jurimetria)(\/|$)/, 'relatorios'],
   [/^\/api\/chat(\/|$)/, 'chat'],
   [/^\/api\/(equipe|equipes|auditoria|cargos)(\/|$)/, 'equipe'],

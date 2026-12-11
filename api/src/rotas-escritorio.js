@@ -56,6 +56,11 @@ async function corpoCliente(c, u, parcial = false, atual = null) {
     out.endereco = [linha1, cep ? `CEP ${cep}` : null].filter(Boolean).join(' - ') || null;
   }
   if (c.responsavel_id !== undefined) out.responsavel_id = await exigirMembro(inteiro(c.responsavel_id, { campo: 'responsável' }), u.conta_id);
+  if (c.carteira_id !== undefined) {
+    const carteiraId = inteiro(c.carteira_id, { campo: 'carteira' });
+    if (carteiraId && !(await linha('SELECT 1 FROM carteiras WHERE id = $1', [carteiraId]))) falha(400, 'Carteira não encontrada.');
+    out.carteira_id = carteiraId || null;
+  }
   if (c.ativo !== undefined) out.ativo = booleano(c.ativo, true);
   if (c.whatsapp_autorizado !== undefined) {
     // LGPD: marque só depois de o cliente aceitar receber mensagens pelo WhatsApp
@@ -108,6 +113,8 @@ export async function rotasEscritorio(req, caminho, corpo, u, params) {
       }
       where += ` AND (${conds.join(' OR ')})`;
     }
+    const carteiraFiltro = inteiro(params.get('carteira'), { campo: 'carteira' });
+    if (carteiraFiltro) { const iCart = vals.push(carteiraFiltro); where += ` AND c.carteira_id = $${iCart}`; }
     const limite = inteiro(params.get('limite'), { campo: 'limite', max: 500 }) || 100;
     // números de cada cliente para a lista (processos/prazos só p/ jurídico; valores só p/ quem fatura)
     const jur = ehJuridico(u);
@@ -116,7 +123,7 @@ export async function rotasEscritorio(req, caminho, corpo, u, params) {
     // a data de hoje só entra na consulta de quem é do jurídico (prazos atrasados): sem ela, parâmetro sobrando quebra
     const iHoje = jur ? vals.push(hojeSql) : 0;
     const lista = await linhas(`SELECT c.id, c.nome, c.tipo_pessoa, c.cpf_cnpj, c.telefone, c.email, c.responsavel_id, c.ativo, c.criado_em,
-        r.nome AS responsavel_nome
+        c.carteira_id, k.nome AS carteira_nome, r.nome AS responsavel_nome
         ${jur ? `,
         (SELECT count(*) FROM processo_clientes pc JOIN processos p ON p.id = pc.processo_id
           WHERE pc.cliente_id = c.id AND p.arquivado_em IS NULL)::int AS processos_ativos,
@@ -127,7 +134,7 @@ export async function rotasEscritorio(req, caminho, corpo, u, params) {
         ${fin ? `,
         (SELECT COALESCE(sum(GREATEST(0, h.valor_total_centavos - COALESCE((SELECT sum(pg.valor_centavos) FROM honorarios_pagamentos pg WHERE pg.honorario_id = h.id), 0))), 0)
           FROM honorarios h WHERE h.cliente_id = c.id AND h.situacao = 'aberto')::bigint AS a_receber_centavos` : ''}
-      FROM clientes c LEFT JOIN usuarios r ON r.id = c.responsavel_id
+      FROM clientes c LEFT JOIN usuarios r ON r.id = c.responsavel_id LEFT JOIN carteiras k ON k.id = c.carteira_id
       WHERE ${where.replace(/\b(ativo|nome|email|cpf_cnpj|telefone)\b/g, 'c.$1')} ORDER BY lower(c.nome) LIMIT ${limite}`, vals);
     for (const c of lista) if (c.a_receber_centavos != null) c.a_receber_centavos = Number(c.a_receber_centavos);
     return [200, { clientes: lista }];
