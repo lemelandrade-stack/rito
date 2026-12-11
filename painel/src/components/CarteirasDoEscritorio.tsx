@@ -235,12 +235,12 @@ function LinhaRepasse({ repasse, carteiraId, onErro, onMudou }: {
     catch (e) { onErro(e instanceof ErroApi ? e.message : 'Não foi possível apagar.'); }
   }
   return (
-    <div className="k-matriz-linha" data-ligado={repasse.ativo}>
-      <div className="k-matriz-nome flex-1">
+    <div className="flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg border border-[var(--sl-linha)]">
+      <div className="min-w-0 flex-1">
         <b>{repasse.nome || repasse.usuario_nome}</b>
         <small className="k-suave ml-1.5">{TIPO_REPASSE[repasse.tipo]}</small>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 shrink-0">
         <input className="k-input w-20 text-right" value={percentual} onChange={(e) => setPercentual(e.target.value)} onBlur={() => void mudarPercentual()} />
         <span className="k-suave">%</span>
         <button type="button" className="sl-icone-btn" title="Apagar" aria-label="Apagar repasse" onClick={() => void apagar()}><Trash2 className="w-3.5 h-3.5" /></button>
