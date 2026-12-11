@@ -434,9 +434,12 @@ function PaginaDoCliente({ id, sessao, onVoltar, onEditar, onAbrirCaso, recarreg
           <Grupo icone={Users} titulo="Cadastro">
             <div className="k-lista py-4">
               <dl className="k-dados">
+                {c.tipo_pessoa === 'PF' && c.rg && <><dt>RG</dt><dd className="k-mono">{c.rg}</dd></>}
+                {c.tipo_pessoa === 'PF' && c.estado_civil && <><dt>Estado civil</dt><dd>{c.estado_civil}</dd></>}
                 <dt><Phone className="w-3.5 h-3.5 inline mr-1.5" />Telefone</dt><dd className="tabular-nums">{c.telefone || '—'}</dd>
                 <dt><Mail className="w-3.5 h-3.5 inline mr-1.5" />E-mail</dt><dd>{c.email || '—'}</dd>
-                <dt><MapPin className="w-3.5 h-3.5 inline mr-1.5" />Endereço</dt><dd>{c.endereco || '—'}</dd>
+                <dt><MapPin className="w-3.5 h-3.5 inline mr-1.5" />Endereço</dt>
+                <dd>{c.logradouro ? `${c.logradouro}${c.numero ? `, ${c.numero}` : ''}` : (c.endereco || '—')}{c.cep ? ` · CEP ${mascaraCep(c.cep)}` : ''}</dd>
                 <dt><MessageCircle className="w-3.5 h-3.5 inline mr-1.5" />WhatsApp</dt><dd>{c.whatsapp_autorizado ? 'autorizou avisos' : 'não autorizou avisos'}</dd>
               </dl>
               {c.observacoes && <p className="mt-4 text-[13px] k-suave">{c.observacoes}</p>}
@@ -506,13 +509,25 @@ function PaginaDoCliente({ id, sessao, onVoltar, onEditar, onAbrirCaso, recarreg
 }
 
 // ---------------- novo / editar ----------------
+const ESTADOS_CIVIS = ['Solteiro(a)', 'Casado(a)', 'União estável', 'Divorciado(a)', 'Viúvo(a)', 'Separado(a) judicialmente'];
+
+/** 00000-000, só enquanto digita */
+function mascaraCep(v: string) {
+  const d = v.replace(/\D/g, '').slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+}
+
 function FormCliente({ cliente, onFechar, onSalvo }: { cliente: Cliente | null; onFechar: () => void; onSalvo: (c: Cliente, novo: boolean) => void | Promise<void> }) {
   const [tipo, setTipo] = useState<'PF' | 'PJ'>(cliente?.tipo_pessoa || 'PF');
   const [nome, setNome] = useState(cliente?.nome || '');
   const [doc, setDoc] = useState(cliente?.cpf_cnpj ? mascaraCpfCnpj(cliente.cpf_cnpj, cliente.tipo_pessoa) : '');
+  const [rg, setRg] = useState(cliente?.rg || '');
+  const [estadoCivil, setEstadoCivil] = useState(cliente?.estado_civil || '');
   const [tel, setTel] = useState(cliente?.telefone || '');
   const [email, setEmail] = useState(cliente?.email || '');
-  const [endereco, setEndereco] = useState(cliente?.endereco || '');
+  const [logradouro, setLogradouro] = useState(cliente?.logradouro || '');
+  const [numero, setNumero] = useState(cliente?.numero || '');
+  const [cep, setCep] = useState(cliente?.cep ? mascaraCep(cliente.cep) : '');
   const [obs, setObs] = useState(cliente?.observacoes || '');
   const [whats, setWhats] = useState(cliente?.whatsapp_autorizado ?? false);
   const [erro, setErro] = useState<string | null>(null);
@@ -526,17 +541,17 @@ function FormCliente({ cliente, onFechar, onSalvo }: { cliente: Cliente | null; 
     if (!emailValido(email)) return setErro('E-mail inválido.');
     setSalvando(true);
     try {
+      const comum = {
+        nome: nome.trim(), tipo_pessoa: tipo, telefone: tel.trim() || undefined,
+        email: email.trim() || undefined, logradouro: logradouro.trim() || undefined, numero: numero.trim() || undefined,
+        cep: cep.replace(/\D/g, '') || undefined, estado_civil: estadoCivil || undefined, rg: rg.trim() || undefined,
+        observacoes: obs.trim() || undefined, whatsapp_autorizado: whats,
+      };
       if (cliente) {
-        const r = await clientesApi.atualizar(cliente.id, {
-          nome: nome.trim(), tipo_pessoa: tipo, cpf_cnpj: limparDocumento(doc, tipo) || null, telefone: tel.trim() || null,
-          email: email.trim() || null, endereco: endereco.trim() || null, observacoes: obs.trim() || null, whatsapp_autorizado: whats,
-        });
+        const r = await clientesApi.atualizar(cliente.id, { ...comum, cpf_cnpj: limparDocumento(doc, tipo) || null });
         await onSalvo(r.cliente, false);
       } else {
-        const r = await clientesApi.criar({
-          nome: nome.trim(), tipo_pessoa: tipo, cpf_cnpj: limparDocumento(doc, tipo) || undefined, telefone: tel.trim() || undefined,
-          email: email.trim() || undefined, endereco: endereco.trim() || undefined, observacoes: obs.trim() || undefined, whatsapp_autorizado: whats,
-        });
+        const r = await clientesApi.criar({ ...comum, cpf_cnpj: limparDocumento(doc, tipo) || undefined });
         await onSalvo(r.cliente, true);
       }
     } catch (err) {
@@ -551,9 +566,22 @@ function FormCliente({ cliente, onFechar, onSalvo }: { cliente: Cliente | null; 
         <Campo rotulo={tipo === 'PJ' ? 'Razão social' : 'Nome completo'}><input className="k-input" value={nome} onChange={(e) => setNome(e.target.value)} autoFocus /></Campo>
         <div className="k-form k-form-2">
           <Campo rotulo={tipo === 'PJ' ? 'CNPJ' : 'CPF'}><input className="k-input k-mono" value={doc} onChange={(e) => setDoc(mascaraCpfCnpj(e.target.value, tipo))} /></Campo>
+          {tipo === 'PF' && <Campo rotulo="RG"><input className="k-input" value={rg} onChange={(e) => setRg(e.target.value)} /></Campo>}
           <Campo rotulo="Telefone"><input className="k-input" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="(11) 90000-0000" /></Campo>
           <Campo rotulo="E-mail"><input className="k-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
-          <Campo rotulo="Endereço"><input className="k-input" value={endereco} onChange={(e) => setEndereco(e.target.value)} /></Campo>
+          {tipo === 'PF' && (
+            <Campo rotulo="Estado civil">
+              <select className="k-select w-full" value={estadoCivil} onChange={(e) => setEstadoCivil(e.target.value)}>
+                <option value="">Não informado</option>
+                {ESTADOS_CIVIS.map((e) => <option key={e} value={e}>{e}</option>)}
+              </select>
+            </Campo>
+          )}
+        </div>
+        <div className="k-form k-form-2">
+          <Campo rotulo="Endereço (rua, avenida...)"><input className="k-input" value={logradouro} onChange={(e) => setLogradouro(e.target.value)} placeholder="Ex.: Rua das Flores" /></Campo>
+          <Campo rotulo="Número"><input className="k-input" value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Ex.: 123, apto 45" /></Campo>
+          <Campo rotulo="CEP"><input className="k-input k-mono" value={cep} onChange={(e) => setCep(mascaraCep(e.target.value))} placeholder="00000-000" /></Campo>
         </div>
         <Campo rotulo="Observações (internas)"><textarea className="k-textarea" value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
         <label className="flex items-center gap-2 text-[13.5px]"><input type="checkbox" checked={whats} onChange={(e) => setWhats(e.target.checked)} /> O cliente autorizou receber avisos pelo WhatsApp</label>
