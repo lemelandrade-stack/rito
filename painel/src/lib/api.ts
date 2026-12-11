@@ -163,6 +163,11 @@ export interface Cliente {
   telefone: string | null;
   email: string | null;
   endereco?: string | null;
+  logradouro?: string | null;
+  numero?: string | null;
+  cep?: string | null;
+  estado_civil?: string | null;
+  rg?: string | null;
   observacoes?: string | null;
   responsavel_id: number | null;
   ativo: boolean;
@@ -586,7 +591,11 @@ export const clientesApi = {
     cpf_cnpj?: string;
     telefone?: string;
     email?: string;
-    endereco?: string;
+    logradouro?: string;
+    numero?: string;
+    cep?: string;
+    estado_civil?: string;
+    rg?: string;
     observacoes?: string;
     whatsapp_autorizado?: boolean;
   }) => api<{ cliente: Cliente }>('/api/clientes', { method: 'POST', body: dados }),
