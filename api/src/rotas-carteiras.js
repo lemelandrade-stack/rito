@@ -66,7 +66,8 @@ export async function rotasCarteiras(req, caminho, corpo, u, params) {
   if (caminho === '/api/carteiras' && m === 'GET') {
     const incluirInativas = params.get('todas') === '1';
     const carteiras = await linhas(
-      `SELECT id, nome, tipo, cor, carteira_pai_id, ativa FROM carteiras ${incluirInativas ? '' : 'WHERE ativa'} ORDER BY nome`,
+      `SELECT k.id, k.nome, k.tipo, k.cor, k.carteira_pai_id, k.ativa, (SELECT count(*)::int FROM clientes c WHERE c.carteira_id = k.id) AS clientes_qtd
+       FROM carteiras k ${incluirInativas ? '' : 'WHERE ativa'} ORDER BY nome`,
     );
     return [200, { carteiras }];
   }
