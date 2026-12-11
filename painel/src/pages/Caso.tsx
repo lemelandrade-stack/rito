@@ -91,11 +91,18 @@ export function PaginaCaso({ sessao, casoId, onVoltar, onLancarHoras }: Props) {
                 {caso.area ? `${caso.area} · ` : ''}Responsável: {caso.responsavel_nome || '—'} · aberto em {formatarDataCurta(caso.aberto_em)}
               </p>
             </div>
-            {caso.situacao === 'ativo' && (
-              <button type="button" onClick={() => onLancarHoras(caso.id)} className="inline-flex items-center gap-1.5 rounded-full bg-[#e07a5f] hover:bg-[#c46247] text-white px-4 py-2 text-xs font-medium cursor-pointer shadow-xs">
-                <Clock className="w-3.5 h-3.5" /> Lançar horas neste caso
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {caso.pasta_documentos_url && (
+                <a href={caso.pasta_documentos_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] hover:bg-[#f6f5f2] px-4 py-2 text-xs font-medium text-[#1c2026]">
+                  <FolderOpen className="w-3.5 h-3.5" /> Pasta de documentos
+                </a>
+              )}
+              {caso.situacao === 'ativo' && (
+                <button type="button" onClick={() => onLancarHoras(caso.id)} className="inline-flex items-center gap-1.5 rounded-full bg-[#e07a5f] hover:bg-[#c46247] text-white px-4 py-2 text-xs font-medium cursor-pointer shadow-xs">
+                  <Clock className="w-3.5 h-3.5" /> Lançar horas neste caso
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex gap-1.5 border-b border-black/[0.06]">
@@ -135,6 +142,7 @@ function AbaResumo({ sessao, caso, onSalvo, onErro }: { sessao: SessaoRito; caso
   const [area, setArea] = useState(caso.area || '');
   const [responsavel, setResponsavel] = useState(String(caso.responsavel_id ?? ''));
   const [obs, setObs] = useState(caso.observacoes || '');
+  const [pastaUrl, setPastaUrl] = useState(caso.pasta_documentos_url || '');
   const [equipe, setEquipe] = useState<MembroEquipe[]>([]);
   const [salvando, setSalvando] = useState(false);
 
@@ -152,6 +160,7 @@ function AbaResumo({ sessao, caso, onSalvo, onErro }: { sessao: SessaoRito; caso
         area: area.trim() || null,
         responsavel_id: responsavel ? Number(responsavel) : null,
         observacoes: obs.trim() || null,
+        pasta_documentos_url: pastaUrl.trim() || null,
       });
       onSalvo(r.caso, 'Caso atualizado.');
     } catch (err) {
@@ -196,6 +205,10 @@ function AbaResumo({ sessao, caso, onSalvo, onErro }: { sessao: SessaoRito; caso
           </select>
         </label>
       </div>
+      <label className="block text-xs text-neutral-600 space-y-1">
+        <span>Pasta de documentos (link do Drive ou outro)</span>
+        <input value={pastaUrl} onChange={(e) => setPastaUrl(e.target.value)} disabled={!pode} placeholder="https://..." className={INPUT} />
+      </label>
       <label className="block text-xs text-neutral-600 space-y-1">
         <span>Observações internas</span>
         <textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={3} maxLength={2000} disabled={!pode} className={INPUT} />
