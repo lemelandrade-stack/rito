@@ -3,13 +3,15 @@
 import { VerContrato } from '../components/VerContrato';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  AlertTriangle, ArrowDownLeft, ArrowUpRight, Check, ChevronDown, Clock, Download, Eye, FileText, Plus, Receipt, TrendingUp, Wallet, X,
+  AlertTriangle, ArrowDownLeft, ArrowUpRight, Briefcase, Check, ChevronDown, Clock, Download, Eye, FileText, Plus, Receipt, TrendingUp, Wallet, X,
 } from 'lucide-react';
 import { clientesApi, ErroApi, honorariosApi, type Cliente, type Honorario, type SessaoRito } from '../lib/api';
 import {
   despesasApi, faturasApi, formatarDuracao, horasApi, lerDuracao, lerReais, podeFaturar, podeRevisar, tiposDespesaApi,
   type Apontamento, type CasoParaLancar, type Despesa, type Fatura, type PreFatura, type TipoDespesa,
 } from '../lib/api-faturamento';
+import { carteirasApi, repassesApi, type Carteira, type RepasseCalculado } from '../lib/api-carteiras';
+import { CarteirasDoEscritorio } from '../components/CarteirasDoEscritorio';
 import { relatoriosApi, type ResumoFinanceiro } from '../lib/api-relatorios';
 import { hojeIso } from '../lib/format';
 import {
@@ -17,7 +19,7 @@ import {
   Ranking, rotuloMes, Tabela, Topo, Vazio, type Coluna,
 } from '../ui/kit';
 
-export type FiltroFin = 'tudo' | 'pendente' | 'receber' | 'recebido' | 'contratos' | 'despesa' | 'horas' | 'fatura';
+export type FiltroFin = 'tudo' | 'pendente' | 'receber' | 'recebido' | 'contratos' | 'despesa' | 'horas' | 'fatura' | 'repasse';
 
 // submódulos: cada um é um recorte da mesma lista
 const SUB: Partial<Record<FiltroFin, { titulo: string; sub: string }>> = {
@@ -25,6 +27,7 @@ const SUB: Partial<Record<FiltroFin, { titulo: string; sub: string }>> = {
   horas: { titulo: 'Horas', sub: 'Horas lançadas pela equipe, para aprovar e faturar.' },
   despesa: { titulo: 'Despesas', sub: 'Custas, deslocamentos e gastos lançados nos casos.' },
   fatura: { titulo: 'Faturas', sub: 'Faturas emitidas para os clientes.' },
+  repasse: { titulo: 'Repasses', sub: 'O que cabe a cada carteira, parceiro ou pessoa da equipe sobre o que entrou.' },
 };
 export type AcaoFin = { acao: 'horas' | 'despesa' | 'contrato' | 'recebimento' | 'fatura'; caso?: number; processo?: number | null };
 
@@ -38,7 +41,7 @@ const erroMsg = (e: unknown, p: string) => (e instanceof ErroApi ? e.message : p
 const FORMA: Record<string, string> = { pix: 'Pix', boleto: 'Boleto', transferencia: 'Transferência', dinheiro: 'Dinheiro', cartao: 'Cartão', outro: 'Outro' };
 const MODALIDADE: Record<string, string> = { fixo: 'Fixo', parcelado: 'Parcelado', exito: 'Êxito', fatura: 'Fatura' };
 
-type Tipo = 'contrato' | 'recebimento' | 'despesa' | 'horas' | 'fatura';
+type Tipo = 'contrato' | 'recebimento' | 'despesa' | 'horas' | 'fatura' | 'repasse';
 interface Mov {
   chave: string;
   tipo: Tipo;
@@ -60,6 +63,7 @@ const TIPO: Record<Tipo, { rotulo: string; icone: typeof Wallet }> = {
   despesa: { rotulo: 'Despesa', icone: ArrowUpRight },
   horas: { rotulo: 'Horas', icone: Clock },
   fatura: { rotulo: 'Fatura', icone: FileText },
+  repasse: { rotulo: 'Repasse', icone: Briefcase },
 };
 const situacaoRevisao = (s: string): Mov['situacao'] =>
   s === 'aberto' ? { rotulo: 'A aprovar', tom: 'alerta' } : s === 'aprovado' ? { rotulo: 'Aprovada', tom: 'ok' }
@@ -76,6 +80,9 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
   const [despesas, setDespesas] = useState<Despesa[]>([]);
   const [horas, setHoras] = useState<Apontamento[]>([]);
   const [faturas, setFaturas] = useState<Fatura[]>([]);
+  const [carteiras, setCarteiras] = useState<Carteira[]>([]);
+  const [repasses, setRepasses] = useState<RepasseCalculado[]>([]);
+  const [carteirasAbertas, setCarteirasAbertas] = useState(false);
   const [carregado, setCarregado] = useState(false);
   const [filtro, setFiltro] = useState<FiltroFin>(filtroInicial);
   const sub = SUB[filtroInicial];
@@ -91,14 +98,16 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
 
   const carregar = useCallback(async () => {
     const de = inicio(Number(periodo));
-    const [r, c, d, h, f] = await Promise.all([
+    const [r, c, d, h, f, k, rp] = await Promise.all([
       fatura ? relatoriosApi.financeiro(de).catch(() => null) : Promise.resolve(null),
       fatura ? honorariosApi.listar().then((x) => x.honorarios).catch(() => []) : Promise.resolve([]),
       despesasApi.listar({ de, situacao: 'todos' }).then((x) => x.despesas).catch(() => []),
       horasApi.listar({ de, situacao: 'todos' }).then((x) => x.apontamentos).catch(() => []),
       fatura ? faturasApi.listar({ situacao: 'todas' }).then((x) => x.faturas).catch(() => []) : Promise.resolve([]),
+      carteirasApi.listar().then((x) => x.carteiras).catch(() => []),
+      fatura ? repassesApi.listar({ de, situacao: 'todos' }).then((x) => x.repasses).catch(() => []) : Promise.resolve([]),
     ]);
-    setResumo(r); setContratos(c); setDespesas(d); setHoras(h); setFaturas(f); setCarregado(true);
+    setResumo(r); setContratos(c); setDespesas(d); setHoras(h); setFaturas(f); setCarteiras(k); setRepasses(rp); setCarregado(true);
   }, [periodo, fatura]);
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -151,8 +160,17 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
         situacao: f.situacao === 'cancelada' ? { rotulo: 'Cancelada', tom: 'suave' } : { rotulo: 'Emitida' }, pendente: false, bruto: f,
       });
     }
+    for (const rp of repasses) {
+      out.push({
+        chave: `rep-${rp.id}`, tipo: 'repasse', id: rp.id, data: (rp.data_pagamento || rp.criado_em || '').slice(0, 10), titulo: `Repasse: ${rp.nome}`,
+        sub: [rp.carteira_nome, `${Number(rp.percentual).toFixed(2)}%`].filter(Boolean).join(' · '),
+        cliente_nome: rp.cliente_nome, cliente_id: rp.cliente_id, valor: rp.valor_centavos, sinal: -1,
+        situacao: rp.situacao === 'pago' ? { rotulo: 'Repassado', tom: 'ok' } : { rotulo: 'A repassar', tom: 'alerta' },
+        pendente: rp.situacao === 'a_pagar', bruto: null,
+      });
+    }
     return out.sort((a, b) => (b.data || '').localeCompare(a.data || '') || a.chave.localeCompare(b.chave));
-  }, [contratos, resumo, despesas, horas, faturas, periodo]);
+  }, [contratos, resumo, despesas, horas, faturas, repasses, periodo]);
 
   const conta = (f: FiltroFin) => movs.filter((m) => passa(m, f)).length;
   const visiveis = useMemo(() => {
@@ -165,6 +183,12 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
       if (m.tipo === 'despesa') await despesasApi.aprovar(m.id); else await horasApi.aprovar(m.id);
       await feito(m.tipo === 'despesa' ? 'Despesa aprovada.' : 'Horas aprovadas.');
     } catch (e) { falhou(e, 'Não foi possível aprovar.'); }
+  }
+  async function marcarRepassado(m: Mov) {
+    try {
+      await repassesApi.marcarSituacao(m.id, 'pago');
+      await feito('Repasse marcado como pago.');
+    } catch (e) { falhou(e, 'Não foi possível marcar o repasse.'); }
   }
   async function aprovarTudo() {
     const hs = visiveis.filter((m) => m.tipo === 'horas' && m.pendente).map((m) => m.id);
@@ -232,6 +256,9 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
           </div>
         );
       }
+      if (m.tipo === 'repasse' && m.pendente && fatura) {
+        return <button type="button" className="sl-btn-escuro sl-btn-mini" onClick={() => void marcarRepassado(m)}><Check className="w-3.5 h-3.5" /> Marcar repassado</button>;
+      }
       if ((m.tipo === 'despesa' || m.tipo === 'horas') && m.pendente && revisa) {
         return (
           <div className="flex gap-1.5 justify-end">
@@ -264,6 +291,11 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
               <button key={p} type="button" data-ativo={periodo === p} onClick={() => setPeriodo(p)}>{p === '1' ? 'Este mês' : `${p} meses`}</button>
             ))}
           </div>
+          {fatura && (
+            <button type="button" className="sl-btn-claro border border-[var(--sl-linha)]" onClick={() => setCarteirasAbertas(true)}>
+              <Briefcase className="w-4 h-4" /> Carteiras
+            </button>
+          )}
           <MenuNovo aberto={menuNovo} setAberto={setMenuNovo} opcoes={opcoesNovo.filter((o) => !o.so || fatura)} onEscolher={(a) => setModal({ acao: a })} />
         </>}
       />
@@ -376,6 +408,7 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
             { id: 'despesa', rotulo: 'Despesas', qtd: conta('despesa') },
             { id: 'horas', rotulo: 'Horas', qtd: conta('horas') },
             ...(fatura ? [{ id: 'fatura' as FiltroFin, rotulo: 'Faturas', qtd: conta('fatura') }] : []),
+            ...(fatura && carteiras.length > 1 ? [{ id: 'repasse' as FiltroFin, rotulo: 'Repasses', qtd: conta('repasse') }] : []),
           ]} />}
           {revisa && aprovaveis > 0 && (
             <div className="k-barra-fim">
@@ -399,6 +432,11 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
       {modal?.acao === 'fatura' && <FormFatura casoId={modal.caso} onFechar={() => setModal(null)} onFeito={feito} />}
       {modal?.acao === 'glosar' && <FormGlosa mov={modal.mov} onFechar={() => setModal(null)} onFeito={feito} />}
       {contratoAberto && <VerContrato contrato={contratoAberto} onFechar={() => setContratoAberto(null)} />}
+      {carteirasAbertas && (
+        <Modal titulo="Carteiras" sub="Frentes de trabalho e quem recebe o quê do que entra em cada uma." onFechar={() => { setCarteirasAbertas(false); void carregar(); }} largura={900}>
+          <CarteirasDoEscritorio />
+        </Modal>
+      )}
     </Pagina>
   );
 }

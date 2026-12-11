@@ -11,6 +11,7 @@ import {
 import { documentoValido, emailValido, limparDocumento, mascaraCpfCnpj } from '../lib/documento';
 import { formatarCpfCnpj, hojeIso } from '../lib/format';
 import { podeFaturar } from '../lib/api-faturamento';
+import { carteirasApi, type Carteira } from '../lib/api-carteiras';
 import { CasosDoCliente } from '../components/CasosDoCliente';
 import { CampanhasMeta } from '../components/CampanhasMeta';
 import { PaginaDocumentos } from './Documentos';
@@ -45,6 +46,8 @@ export function PaginaClientes({ sessao, onAtualizarResumo, onAbrirCaso, cliente
   const [situacao, setSituacao] = useState<'ativos' | 'inativos' | 'todos'>('ativos');
   const [tipo, setTipo] = useState<'todos' | 'PF' | 'PJ'>('todos');
   const [resp, setResp] = useState<string>('todos');
+  const [carteiraFiltro, setCarteiraFiltro] = useState<string>('todos');
+  const [carteiras, setCarteiras] = useState<Carteira[]>([]);
   const [segmento, setSegmento] = useState<'todos' | 'atrasados' | 'receber' | 'sem-processo' | 'novos'>('todos');
   const [aberto, setAberto] = useState<number | null>(clienteInicial ?? null);
   const [form, setForm] = useState<Cliente | 'novo' | null>(null);
@@ -55,9 +58,12 @@ export function PaginaClientes({ sessao, onAtualizarResumo, onAbrirCaso, cliente
 
   const carregar = useCallback(async () => {
     try {
-      const [c, l] = await Promise.all([clientesApi.listar('', 'todos', 500), leadsApi.listar('abertos').catch(() => ({ leads: [] }))]);
+      const [c, l, k] = await Promise.all([
+        clientesApi.listar('', 'todos', 500), leadsApi.listar('abertos').catch(() => ({ leads: [] })), carteirasApi.listar().catch(() => ({ carteiras: [] })),
+      ]);
       setClientes(c.clientes);
       setLeads(l.leads);
+      setCarteiras(k.carteiras);
     } catch (e) {
       setErro(erroMsg(e, 'Não foi possível carregar os clientes.'));
       setClientes([]);
@@ -86,6 +92,7 @@ export function PaginaClientes({ sessao, onAtualizarResumo, onAbrirCaso, cliente
     return daSituacao.filter((c) => {
       if (tipo !== 'todos' && c.tipo_pessoa !== tipo) return false;
       if (resp === 'sem' ? !!c.responsavel_id : resp !== 'todos' && String(c.responsavel_id) !== resp) return false;
+      if (carteiraFiltro !== 'todos' && String(c.carteira_id ?? '') !== carteiraFiltro) return false;
       if (segmento === 'atrasados' && !((c.prazos_atrasados || 0) > 0)) return false;
       if (segmento === 'receber' && !((c.a_receber_centavos || 0) > 0)) return false;
       if (segmento === 'sem-processo' && (c.processos_ativos || 0) > 0) return false;
@@ -94,7 +101,7 @@ export function PaginaClientes({ sessao, onAtualizarResumo, onAbrirCaso, cliente
       return c.nome.toLowerCase().includes(t) || (c.email || '').toLowerCase().includes(t)
         || (dig.length >= 3 && ((c.cpf_cnpj || '').replace(/\D/g, '').includes(dig) || (c.telefone || '').replace(/\D/g, '').includes(dig)));
     });
-  }, [daSituacao, busca, tipo, resp, segmento, mesAtual]);
+  }, [daSituacao, busca, tipo, resp, carteiraFiltro, segmento, mesAtual]);
 
   async function virarCliente(l: Lead) {
     try {
@@ -152,6 +159,11 @@ export function PaginaClientes({ sessao, onAtualizarResumo, onAbrirCaso, cliente
     { id: 'resp', titulo: 'Responsável', ordem: (c) => c.responsavel_nome || '~', celula: (c) => (
       c.responsavel_nome ? <span className="flex items-center gap-2"><Avatar nome={c.responsavel_nome} tamanho={24} />{primeiroNome(c.responsavel_nome)}</span> : <span className="k-zero">—</span>
     ) },
+    ...(carteiras.length > 1 ? [
+      { id: 'carteira', titulo: 'Carteira', ordem: (c: Cliente) => c.carteira_nome || '~', celula: (c: Cliente) => (
+        c.carteira_nome ? <Pilula semPonto>{c.carteira_nome}</Pilula> : <span className="k-zero">—</span>
+      ) },
+    ] as Coluna<Cliente>[] : []),
     { id: 'desde', titulo: 'Desde', ordem: (c) => c.criado_em || '', celula: (c) => <span className="k-suave tabular-nums">{dataBr(c.criado_em)}</span> },
     { id: 'abrir', titulo: '', classe: 'k-acao', celula: () => <ArrowRight className="w-4 h-4 k-suave" /> },
   ];
@@ -226,6 +238,12 @@ export function PaginaClientes({ sessao, onAtualizarResumo, onAbrirCaso, cliente
               {responsaveis.map(([id, nome]) => <option key={id} value={String(id)}>{nome}</option>)}
               <option value="sem">Sem responsável</option>
             </select>
+            {carteiras.length > 1 && (
+              <select className="k-select" value={carteiraFiltro} onChange={(e) => setCarteiraFiltro(e.target.value)} aria-label="Carteira">
+                <option value="todos">Todas as carteiras</option>
+                {carteiras.map((k) => <option key={k.id} value={String(k.id)}>{k.nome}</option>)}
+              </select>
+            )}
           </>}>
 
         {clientes === null ? <div className="k-vazio">Carregando clientes…</div> : (
@@ -234,12 +252,12 @@ export function PaginaClientes({ sessao, onAtualizarResumo, onAbrirCaso, cliente
             linhas={filtrados}
             chave={(c) => c.id}
             onLinha={(c) => setAberto(c.id)}
-            reiniciarCom={`${busca}|${situacao}|${tipo}|${resp}|${segmento}`}
+            reiniciarCom={`${busca}|${situacao}|${tipo}|${resp}|${carteiraFiltro}|${segmento}`}
             rotulo="clientes"
             porPagina={25}
-            vazio={<Vazio icone={Users} titulo={busca || segmento !== 'todos' || resp !== 'todos' || tipo !== 'todos' ? 'Nenhum cliente com esses filtros' : 'Nenhum cliente aqui'}>
-              {busca || segmento !== 'todos' || resp !== 'todos' || tipo !== 'todos'
-                ? <button type="button" className="underline" onClick={() => { setBusca(''); setSegmento('todos'); setResp('todos'); setTipo('todos'); }}>Limpar filtros</button>
+            vazio={<Vazio icone={Users} titulo={busca || segmento !== 'todos' || resp !== 'todos' || carteiraFiltro !== 'todos' || tipo !== 'todos' ? 'Nenhum cliente com esses filtros' : 'Nenhum cliente aqui'}>
+              {busca || segmento !== 'todos' || resp !== 'todos' || carteiraFiltro !== 'todos' || tipo !== 'todos'
+                ? <button type="button" className="underline" onClick={() => { setBusca(''); setSegmento('todos'); setResp('todos'); setCarteiraFiltro('todos'); setTipo('todos'); }}>Limpar filtros</button>
                 : 'Cadastre o primeiro em “Novo cliente”.'}
             </Vazio>}
           />
@@ -530,8 +548,12 @@ function FormCliente({ cliente, onFechar, onSalvo }: { cliente: Cliente | null; 
   const [cep, setCep] = useState(cliente?.cep ? mascaraCep(cliente.cep) : '');
   const [obs, setObs] = useState(cliente?.observacoes || '');
   const [whats, setWhats] = useState(cliente?.whatsapp_autorizado ?? false);
+  const [carteiraId, setCarteiraId] = useState(cliente?.carteira_id ? String(cliente.carteira_id) : '');
+  const [carteiras, setCarteiras] = useState<Carteira[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+
+  useEffect(() => { carteirasApi.listar().then((r) => setCarteiras(r.carteiras)).catch(() => {}); }, []);
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
@@ -546,6 +568,7 @@ function FormCliente({ cliente, onFechar, onSalvo }: { cliente: Cliente | null; 
         email: email.trim() || undefined, logradouro: logradouro.trim() || undefined, numero: numero.trim() || undefined,
         cep: cep.replace(/\D/g, '') || undefined, estado_civil: estadoCivil || undefined, rg: rg.trim() || undefined,
         observacoes: obs.trim() || undefined, whatsapp_autorizado: whats,
+        ...(carteiras.length > 1 ? { carteira_id: carteiraId ? Number(carteiraId) : null } : {}),
       };
       if (cliente) {
         const r = await clientesApi.atualizar(cliente.id, { ...comum, cpf_cnpj: limparDocumento(doc, tipo) || null });
@@ -583,6 +606,13 @@ function FormCliente({ cliente, onFechar, onSalvo }: { cliente: Cliente | null; 
           <Campo rotulo="Número"><input className="k-input" value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Ex.: 123, apto 45" /></Campo>
           <Campo rotulo="CEP"><input className="k-input k-mono" value={cep} onChange={(e) => setCep(mascaraCep(e.target.value))} placeholder="00000-000" /></Campo>
         </div>
+        {carteiras.length > 1 && (
+          <Campo rotulo="Carteira">
+            <select className="k-select w-full" value={carteiraId} onChange={(e) => setCarteiraId(e.target.value)}>
+              {carteiras.map((k) => <option key={k.id} value={String(k.id)}>{k.nome}</option>)}
+            </select>
+          </Campo>
+        )}
         <Campo rotulo="Observações (internas)"><textarea className="k-textarea" value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
         <label className="flex items-center gap-2 text-[13.5px]"><input type="checkbox" checked={whats} onChange={(e) => setWhats(e.target.checked)} /> O cliente autorizou receber avisos pelo WhatsApp</label>
         {erro && <div className="k-modal-erro">{erro}</div>}
