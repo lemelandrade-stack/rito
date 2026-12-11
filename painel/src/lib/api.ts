@@ -170,11 +170,13 @@ export interface Cliente {
   rg?: string | null;
   observacoes?: string | null;
   responsavel_id: number | null;
+  carteira_id?: number | null;
   ativo: boolean;
   whatsapp_autorizado?: boolean;
   criado_em?: string;
   /** só na lista: números do cliente (vêm conforme a permissão) */
   responsavel_nome?: string | null;
+  carteira_nome?: string | null;
   processos_ativos?: number;
   prazos_abertos?: number;
   prazos_atrasados?: number;
