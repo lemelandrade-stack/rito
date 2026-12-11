@@ -32,6 +32,8 @@ function formatarContrato(h, hojeIso) {
     cliente_nome: h.cliente_nome || null,
     processo_id: h.processo_id,
     numero_cnj: h.numero_cnj || null,
+    caso_id: h.caso_id,
+    caso_titulo: h.caso_titulo || null,
     descricao: h.descricao,
     modalidade: h.modalidade,
     valor_total_centavos: combinado,
@@ -48,12 +50,13 @@ function formatarContrato(h, hojeIso) {
   };
 }
 
-const SELECT_HONORARIO = `SELECT h.*, c.nome AS cliente_nome, p.numero_cnj,
+const SELECT_HONORARIO = `SELECT h.*, c.nome AS cliente_nome, p.numero_cnj, k.titulo AS caso_titulo,
     COALESCE((SELECT sum(pg.valor_centavos) FROM honorarios_pagamentos pg WHERE pg.honorario_id = h.id), 0)::bigint AS recebido_centavos,
     (SELECT count(*) FROM honorarios_pagamentos pg WHERE pg.honorario_id = h.id)::int AS pagamentos_qtd
   FROM honorarios h
   JOIN clientes c ON c.id = h.cliente_id
-  LEFT JOIN processos p ON p.id = h.processo_id`;
+  LEFT JOIN processos p ON p.id = h.processo_id
+  LEFT JOIN casos k ON k.id = h.caso_id`;
 
 export async function rotasHonorarios(req, caminho, corpo, u, params) {
   const m = req.method;
@@ -65,6 +68,8 @@ export async function rotasHonorarios(req, caminho, corpo, u, params) {
     const where = [];
     const cli = inteiro(params.get('cliente'), { campo: 'cliente' });
     if (cli) { vals.push(cli); where.push(`h.cliente_id = $${vals.length}`); }
+    const casoFiltro = inteiro(params.get('caso'), { campo: 'caso' });
+    if (casoFiltro) { vals.push(casoFiltro); where.push(`h.caso_id = $${vals.length}`); }
     const sit = opcao(params.get('situacao'), [...SITUACOES, 'todos'], { campo: 'situação', padrao: 'todos' });
     if (sit !== 'todos') { vals.push(sit); where.push(`h.situacao = $${vals.length}`); }
     // Totais sobre TODAS as linhas do filtro (até MAX_TOTAIS), não só sobre a página da lista: antes o resumo era a soma
@@ -95,6 +100,12 @@ export async function rotasHonorarios(req, caminho, corpo, u, params) {
     if (!(await linha('SELECT 1 FROM clientes WHERE id = $1', [clienteId]))) falha(400, 'Cliente não encontrado.');
     const processoId = inteiro(corpo.processo_id, { campo: 'processo' });
     if (processoId && !(await linha('SELECT 1 FROM processos WHERE id = $1', [processoId]))) falha(400, 'Processo não encontrado.');
+    const casoId = inteiro(corpo.caso_id, { campo: 'caso' });
+    if (casoId) {
+      const k = await linha('SELECT cliente_id FROM casos WHERE id = $1', [casoId]);
+      if (!k) falha(400, 'Caso não encontrado.');
+      if (k.cliente_id !== clienteId) falha(400, 'Este caso não é deste cliente.');
+    }
     const descricao = texto(corpo.descricao, { campo: 'a descrição', max: 250, obrigatorio: true });
     const modalidade = opcao(corpo.modalidade, MODALIDADES, { campo: 'modalidade', padrao: 'fixo' });
     const valorCentavos = inteiro(corpo.valor_total_centavos, {
@@ -108,9 +119,9 @@ export async function rotasHonorarios(req, caminho, corpo, u, params) {
     const vencimento = data(corpo.vencimento, { campo: 'vencimento' });
     const observacoes = texto(corpo.observacoes, { campo: 'observações', max: 2000 });
     const criado = await linha(
-      `INSERT INTO honorarios (cliente_id, processo_id, descricao, modalidade, valor_total_centavos, parcelas, percentual_exito, vencimento, observacoes, criado_por)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-      [clienteId, processoId, descricao, modalidade, valorCentavos, parcelas, percentualExito, vencimento, observacoes, u.id],
+      `INSERT INTO honorarios (cliente_id, processo_id, caso_id, descricao, modalidade, valor_total_centavos, parcelas, percentual_exito, vencimento, observacoes, criado_por)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+      [clienteId, processoId, casoId, descricao, modalidade, valorCentavos, parcelas, percentualExito, vencimento, observacoes, u.id],
     );
     const completo = formatarContrato(await linha(`${SELECT_HONORARIO} WHERE h.id = $1`, [criado.id]), hoje());
     await registrarAuditoria({ usuario: u, acao: 'honorario.criar', entidade: 'honorario', entidadeId: completo.id, depois: { id: completo.id, cliente_id: completo.cliente_id, modalidade: completo.modalidade, valor_total_centavos: completo.valor_total_centavos }, req });

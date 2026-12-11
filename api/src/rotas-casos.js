@@ -10,6 +10,13 @@ import { registrarAuditoria } from './auditoria.js';
 
 const SITUACOES = ['ativo', 'encerrado'];
 
+// link da pasta de documentos (Drive ou outro): só aceita http(s), sem validar o serviço
+function pastaUrl(v) {
+  const t = texto(v, { campo: 'o link da pasta de documentos', max: 500 });
+  if (t && !/^https?:\/\//i.test(t)) falha(400, 'O link da pasta de documentos precisa começar com http:// ou https://.');
+  return t;
+}
+
 // processos_qtd conta só os processos visíveis para quem pergunta (RLS)
 const SELECT_CASO = `SELECT k.*, c.nome AS cliente_nome, r.nome AS responsavel_nome,
     (SELECT count(*) FROM processos p WHERE p.caso_id = k.id)::int AS processos_qtd
@@ -31,6 +38,7 @@ function formatarCaso(k) {
     aberto_em: k.aberto_em ? String(k.aberto_em).slice(0, 10) : null,
     encerrado_em: k.encerrado_em ? String(k.encerrado_em).slice(0, 10) : null,
     observacoes: k.observacoes,
+    pasta_documentos_url: k.pasta_documentos_url,
     processos_qtd: Number(k.processos_qtd || 0),
     criado_em: k.criado_em,
     atualizado_em: k.atualizado_em,
@@ -81,10 +89,11 @@ export async function rotasCasos(req, caminho, corpo, u, params) {
     const responsavelId = await exigirMembro(inteiro(corpo.responsavel_id, { campo: 'responsável' }) ?? u.id, u.conta_id);
     const abertoEm = data(corpo.aberto_em, { campo: 'data de abertura' }) || hoje();
     const observacoes = texto(corpo.observacoes, { campo: 'observações', max: 2000 });
+    const pastaDocumentosUrl = pastaUrl(corpo.pasta_documentos_url);
     const novo = await linha(
-      `INSERT INTO casos (cliente_id, titulo, codigo, area, responsavel_id, aberto_em, observacoes, criado_por)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [clienteId, titulo, codigo, area, responsavelId, abertoEm, observacoes, u.id],
+      `INSERT INTO casos (cliente_id, titulo, codigo, area, responsavel_id, aberto_em, observacoes, pasta_documentos_url, criado_por)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [clienteId, titulo, codigo, area, responsavelId, abertoEm, observacoes, pastaDocumentosUrl, u.id],
     );
     const caso = await buscarCaso(novo.id);
     await registrarAuditoria({ usuario: u, acao: 'caso.criar', entidade: 'caso', entidadeId: caso.id, depois: resumoAuditoria(caso), req });
@@ -113,6 +122,7 @@ export async function rotasCasos(req, caminho, corpo, u, params) {
       if (corpo.codigo !== undefined) definir('codigo', texto(corpo.codigo, { campo: 'o código da pasta', max: 50 }));
       if (corpo.area !== undefined) definir('area', texto(corpo.area, { campo: 'a área', max: 80 }));
       if (corpo.observacoes !== undefined) definir('observacoes', texto(corpo.observacoes, { campo: 'observações', max: 2000 }));
+      if (corpo.pasta_documentos_url !== undefined) definir('pasta_documentos_url', pastaUrl(corpo.pasta_documentos_url));
       if (corpo.responsavel_id !== undefined) {
         definir('responsavel_id', await exigirMembro(inteiro(corpo.responsavel_id, { campo: 'responsável' }), u.conta_id));
       }
