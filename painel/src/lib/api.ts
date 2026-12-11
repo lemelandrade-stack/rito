@@ -352,6 +352,8 @@ export interface Honorario {
   cliente_nome: string | null;
   processo_id: number | null;
   numero_cnj: string | null;
+  caso_id: number | null;
+  caso_titulo: string | null;
   descricao: string;
   modalidade: 'fixo' | 'parcelado' | 'exito' | 'fatura';
   valor_total_centavos: number;
@@ -753,6 +755,7 @@ export const honorariosApi = {
   criar: (dados: {
     cliente_id: number;
     processo_id?: number;
+    caso_id?: number;
     descricao: string;
     modalidade: 'fixo' | 'parcelado' | 'exito';
     valor_total_centavos: number;

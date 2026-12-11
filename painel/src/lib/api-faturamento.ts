@@ -218,6 +218,7 @@ export interface Caso {
   aberto_em: string | null;
   encerrado_em: string | null;
   observacoes: string | null;
+  pasta_documentos_url: string | null;
   processos_qtd: number;
   criado_em: string;
   atualizado_em: string;
@@ -236,6 +237,7 @@ export interface DadosCaso {
   area?: string | null;
   responsavel_id?: number | null;
   observacoes?: string | null;
+  pasta_documentos_url?: string | null;
   aberto_em?: string;
 }
 
