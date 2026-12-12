@@ -73,11 +73,12 @@ export interface DadosCompromisso {
 }
 
 export const compromissosApi = {
-  listar: (filtro: { de?: string; ate?: string; cliente?: number } = {}) => {
+  listar: (filtro: { de?: string; ate?: string; cliente?: number; carteira?: number } = {}) => {
     const p = new URLSearchParams();
     if (filtro.de) p.set('de', filtro.de);
     if (filtro.ate) p.set('ate', filtro.ate);
     if (filtro.cliente) p.set('cliente', String(filtro.cliente));
+    if (filtro.carteira) p.set('carteira', String(filtro.carteira));
     const qs = p.toString();
     return api<{ compromissos: Compromisso[] }>(`/api/compromissos${qs ? `?${qs}` : ''}`);
   },
@@ -133,8 +134,18 @@ export interface DadosTarefa {
 
 export const tarefasApi = {
   /** quem não é do jurídico (secretaria) só recebe as suas e as sem responsável */
-  listar: (situacao: SituacaoTarefa | 'todas' = 'aberta', soMinhas = false) =>
-    api<{ tarefas: Tarefa[] }>(`/api/tarefas?situacao=${situacao}${soMinhas ? '&responsavel=eu' : ''}`),
+  listar: (
+    situacao: SituacaoTarefa | 'todas' = 'aberta',
+    soMinhas = false,
+    opcoes: { de?: string; ate?: string; carteira?: number } = {},
+  ) => {
+    const p = new URLSearchParams({ situacao });
+    if (soMinhas) p.set('responsavel', 'eu');
+    if (opcoes.de) p.set('de', opcoes.de);
+    if (opcoes.ate) p.set('ate', opcoes.ate);
+    if (opcoes.carteira) p.set('carteira', String(opcoes.carteira));
+    return api<{ tarefas: Tarefa[] }>(`/api/tarefas?${p.toString()}`);
+  },
   /** sem `responsavel_id`, a tarefa fica com quem criou */
   criar: (dados: DadosTarefa & { titulo: string }) =>
     api<{ tarefa: Tarefa }>('/api/tarefas', { method: 'POST', body: dados }),

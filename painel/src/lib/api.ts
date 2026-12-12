@@ -305,6 +305,12 @@ export interface Prazo {
   vencimento: string;
   situacao: 'aberto' | 'cumprido' | 'perdido';
   responsavel_id: number | null;
+  /** 'fatal' (o normal: vencimento é um prazo processual) ou 'diligencia' (um providência interna, sem natureza de prazo fatal) */
+  tipo: 'fatal' | 'diligencia';
+  /** data em que a intimação/publicação saiu, se quiser registrar */
+  data_publicacao: string | null;
+  /** prazo que o escritório se dá internamente, antes do vencimento oficial */
+  prazo_interno: string | null;
   numero_cnj?: string | null;
   cliente_nome?: string | null;
   responsavel_nome?: string | null;
@@ -675,10 +681,13 @@ export const prazosApi = {
   listar: (
     situacao: 'aberto' | 'cumprido' | 'perdido' | 'todos' = 'todos',
     clienteId?: number,
-    opcoes: { porEquipe?: boolean } = {},
+    opcoes: { porEquipe?: boolean; de?: string; ate?: string; carteira?: number } = {},
   ) => {
     const q = new URLSearchParams({ situacao });
     if (clienteId !== undefined) q.set('cliente', String(clienteId));
+    if (opcoes.de) q.set('de', opcoes.de);
+    if (opcoes.ate) q.set('ate', opcoes.ate);
+    if (opcoes.carteira) q.set('carteira', String(opcoes.carteira));
     return api<{ prazos: Prazo[] }>(`/api/prazos?${q.toString()}`, { porEquipe: opcoes.porEquipe });
   },
   calcular: (dados: { inicio: string; dias: number; dias_uteis: boolean }) =>
@@ -695,7 +704,21 @@ export const prazosApi = {
     inicio?: string;
     dias?: number;
     dias_uteis?: boolean;
+    tipo?: 'fatal' | 'diligencia';
+    data_publicacao?: string;
+    prazo_interno?: string;
+    responsavel_id?: number;
   }) => api<{ prazo: Prazo }>('/api/prazos', { method: 'POST', body: dados }),
+  atualizar: (
+    id: number,
+    dados: Partial<{
+      descricao: string;
+      responsavel_id: number;
+      tipo: 'fatal' | 'diligencia';
+      data_publicacao: string | null;
+      prazo_interno: string | null;
+    }>,
+  ) => api<{ prazo: Prazo }>(`/api/prazos/${id}`, { method: 'PATCH', body: dados }),
   cumprir: (id: number) =>
     api<{ id: number; situacao: string }>(`/api/prazos/${id}/cumprir`, { method: 'POST', body: {} }),
   reabrir: (id: number) =>
