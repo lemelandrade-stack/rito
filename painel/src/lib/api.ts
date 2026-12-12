@@ -841,6 +841,7 @@ export interface ModeloPeca {
   tipo?: string;
   descricao?: string | null;
   padrao: boolean;
+  carteira_id?: number | null;
 }
 export interface ImportacaoModelo {
   modelo?: ModeloPeca;
@@ -873,14 +874,14 @@ export const pecasApi = {
   urlDocx: (id: number) => `/api/pecas/${id}/docx`,
   config: () => api<{ config: ConfigPecas; padrao: ConfigPecas }>('/api/pecas/config'),
   salvarConfig: (c: Partial<ConfigPecas>) => api<{ config: ConfigPecas }>('/api/pecas/config', { method: 'PUT', body: c }),
-  modelos: () => api<{ modelos: ModeloPeca[] }>('/api/pecas/modelos'),
-  importarModelo: (dados: { nome_arquivo: string; conteudo_base64: string; nome?: string; tipo?: string; descricao?: string; converter_marcadores?: boolean; so_previa?: boolean }) =>
+  modelos: (carteiraId?: number) => api<{ modelos: ModeloPeca[] }>(`/api/pecas/modelos${carteiraId ? `?carteira=${carteiraId}` : ''}`),
+  importarModelo: (dados: { nome_arquivo: string; conteudo_base64: string; nome?: string; tipo?: string; descricao?: string; converter_marcadores?: boolean; so_previa?: boolean; carteira_id?: number }) =>
     api<ImportacaoModelo>('/api/pecas/modelos/importar', { method: 'POST', body: dados }),
   verModelo: (id: string | number) => api<{ modelo: ModeloPeca & { conteudo: Documento } }>(`/api/pecas/modelos/${id}`),
   atualizarModelo: (id: number | string, dados: { nome?: string; descricao?: string; tipo?: string; de_peca?: number }) =>
     api<{ modelo: ModeloPeca }>(`/api/pecas/modelos/${id}`, { method: 'PUT', body: dados }),
   apagarModelo: (id: number | string) => api<{ ok: boolean }>(`/api/pecas/modelos/${id}`, { method: 'DELETE', body: {} }),
-  salvarModelo: (dados: { nome: string; tipo?: string; de_peca: number }) =>
+  salvarModelo: (dados: { nome: string; tipo?: string; de_peca: number; carteira_id?: number }) =>
     api<{ modelo: ModeloPeca }>('/api/pecas/modelos', { method: 'POST', body: dados }),
 };
 

@@ -51,6 +51,43 @@ export interface FiltroRepasses {
   de?: string;
   ate?: string;
 }
+export interface ClienteDaCarteira {
+  id: number;
+  nome: string;
+  tipo_pessoa: 'PF' | 'PJ';
+  telefone: string | null;
+  email: string | null;
+  ativo: boolean;
+}
+export interface ProcessoDaCarteira {
+  id: number;
+  numero_cnj: string;
+  tribunal: string | null;
+  arquivado: boolean;
+}
+export interface TarefaDaCarteira {
+  id: number;
+  titulo: string;
+  vencimento: string | null;
+  situacao: string;
+  cliente_nome: string | null;
+}
+export interface DocumentoDaCarteira {
+  id: number;
+  titulo: string;
+  nome_arquivo: string;
+  cliente_id: number;
+  cliente_nome: string | null;
+  criado_em: string;
+}
+export interface FichaCarteira {
+  carteira: Carteira;
+  repasses: CarteiraRepasse[];
+  clientes: ClienteDaCarteira[];
+  processos: ProcessoDaCarteira[];
+  tarefas: TarefaDaCarteira[];
+  documentos: DocumentoDaCarteira[];
+}
 
 function qs(filtro: object): string {
   const p = new URLSearchParams();
@@ -64,7 +101,7 @@ export const TIPO_REPASSE: Record<TipoRepasse, string> = { responsavel_carteira:
 
 export const carteirasApi = {
   listar: (todas = false) => api<{ carteiras: Carteira[] }>(`/api/carteiras${todas ? '?todas=1' : ''}`),
-  ler: (id: number) => api<{ carteira: Carteira; repasses: CarteiraRepasse[] }>(`/api/carteiras/${id}`),
+  ler: (id: number) => api<FichaCarteira>(`/api/carteiras/${id}`),
   criar: (dados: Partial<Carteira>) => api<{ carteira: Carteira; repasses: CarteiraRepasse[] }>('/api/carteiras', { method: 'POST', body: dados }),
   atualizar: (id: number, dados: Partial<Carteira>) => api<{ carteira: Carteira; repasses: CarteiraRepasse[] }>(`/api/carteiras/${id}`, { method: 'PATCH', body: dados }),
   apagar: (id: number) => api<{ ok: boolean }>(`/api/carteiras/${id}`, { method: 'DELETE' }),
