@@ -11,7 +11,6 @@ import {
   type Apontamento, type CasoParaLancar, type Despesa, type Fatura, type PreFatura, type TipoDespesa,
 } from '../lib/api-faturamento';
 import { carteirasApi, repassesApi, type Carteira, type RepasseCalculado } from '../lib/api-carteiras';
-import { CarteirasDoEscritorio } from '../components/CarteirasDoEscritorio';
 import { relatoriosApi, type ResumoFinanceiro } from '../lib/api-relatorios';
 import { hojeIso } from '../lib/format';
 import {
@@ -82,7 +81,6 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
   const [faturas, setFaturas] = useState<Fatura[]>([]);
   const [carteiras, setCarteiras] = useState<Carteira[]>([]);
   const [repasses, setRepasses] = useState<RepasseCalculado[]>([]);
-  const [carteirasAbertas, setCarteirasAbertas] = useState(false);
   const [carregado, setCarregado] = useState(false);
   const [filtro, setFiltro] = useState<FiltroFin>(filtroInicial);
   const sub = SUB[filtroInicial];
@@ -292,7 +290,7 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
             ))}
           </div>
           {fatura && (
-            <button type="button" className="sl-btn-claro border border-[var(--sl-linha)]" onClick={() => setCarteirasAbertas(true)}>
+            <button type="button" className="sl-btn-claro border border-[var(--sl-linha)]" onClick={() => window.dispatchEvent(new CustomEvent('rito:ir', { detail: 'carteiras' }))}>
               <Briefcase className="w-4 h-4" /> Carteiras
             </button>
           )}
@@ -432,11 +430,6 @@ export function PaginaFinanceiro({ sessao, onAbrirCliente, filtroInicial = 'tudo
       {modal?.acao === 'fatura' && <FormFatura casoId={modal.caso} onFechar={() => setModal(null)} onFeito={feito} />}
       {modal?.acao === 'glosar' && <FormGlosa mov={modal.mov} onFechar={() => setModal(null)} onFeito={feito} />}
       {contratoAberto && <VerContrato contrato={contratoAberto} onFechar={() => setContratoAberto(null)} />}
-      {carteirasAbertas && (
-        <Modal titulo="Carteiras" sub="Frentes de trabalho e quem recebe o quê do que entra em cada uma." onFechar={() => { setCarteirasAbertas(false); void carregar(); }} largura={900}>
-          <CarteirasDoEscritorio />
-        </Modal>
-      )}
     </Pagina>
   );
 }
