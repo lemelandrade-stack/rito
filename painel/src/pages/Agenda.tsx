@@ -1,10 +1,11 @@
-import { Pagina, Topo } from '../ui/kit';
+import { Chips, Pagina, Topo } from '../ui/kit';
 import { SeletorCliente } from '../components/SeletorCliente';
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AlertTriangle,
   Calendar as CalendarIcon,
   CalendarClock,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -24,13 +25,16 @@ import {
 import {
   clientesApi,
   equipeApi,
+  prazosApi,
   ErroApi,
   processosApi,
   type Cliente,
   type MembroEquipe,
+  type Prazo,
   type ProcessoResumo,
   type SessaoRito,
 } from '../lib/api';
+import { carteirasApi, type Carteira } from '../lib/api-carteiras';
 import {
   compromissosApi,
   tarefasApi,
@@ -50,6 +54,7 @@ import {
   formatarDataCurta,
   formatarDataDiaMes,
   formatarRelativoPrazo,
+  gradeCalendarioMes,
   hojeIso,
   iniciais,
   somarDiasIso,
@@ -201,10 +206,12 @@ interface Props {
 }
 
 export function PaginaAgenda({ sessao, buscaGlobal }: Props) {
-  const [aba, setAba] = useState<'agenda' | 'tarefas'>('agenda');
+  const [aba, setAba] = useState<'mes' | 'agenda' | 'tarefas'>('mes');
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [processos, setProcessos] = useState<ProcessoResumo[]>([]);
   const [equipe, setEquipe] = useState<MembroEquipe[]>([]);
+  // ao clicar em "ver" num compromisso dentro da visão do mês, pulamos pra aba Agenda já com ele aberto
+  const [compromissoAlvo, setCompromissoAlvo] = useState<number | null>(null);
 
   useEffect(() => {
     clientesApi.listar().then((r) => setClientes(r.clientes)).catch(() => setClientes([]));
@@ -212,27 +219,40 @@ export function PaginaAgenda({ sessao, buscaGlobal }: Props) {
     equipeApi.listar().then((r) => setEquipe(r.equipe.filter((m) => m.ativo))).catch(() => setEquipe([]));
   }, []);
 
+  const ROTULO_ABA = { mes: 'Visão geral', agenda: 'Agenda', tarefas: 'Tarefas' } as const;
+
   return (
     <Pagina>
       <Topo
-        titulo={aba === 'agenda' ? 'Agenda' : 'Tarefas'}
+        titulo={ROTULO_ABA[aba]}
         acoes={
-          <nav className="k-abas" aria-label="Agenda ou tarefas">
+          <nav className="k-abas" aria-label="Como ver a agenda">
+            <button type="button" data-ativo={aba === 'mes'} onClick={() => setAba('mes')}><CalendarDays className="w-3.5 h-3.5" /> Visão geral</button>
             <button type="button" data-ativo={aba === 'agenda'} onClick={() => setAba('agenda')}><CalendarIcon className="w-3.5 h-3.5" /> Agenda</button>
             <button type="button" data-ativo={aba === 'tarefas'} onClick={() => setAba('tarefas')}><ClipboardList className="w-3.5 h-3.5" /> Tarefas</button>
           </nav>
         }
       />
 
-      {aba === 'agenda' ? (
+      {aba === 'mes' && (
+        <AbaVisaoGeral
+          aoAbrirCompromisso={(id) => { setCompromissoAlvo(id); setAba('agenda'); }}
+          aoAbrirTarefa={() => setAba('tarefas')}
+          aoIrAgenda={() => setAba('agenda')}
+        />
+      )}
+      {aba === 'agenda' && (
         <AbaCompromissos
           sessao={sessao}
           buscaGlobal={buscaGlobal}
           clientes={clientes}
           processos={processos}
           equipe={equipe}
+          abrirId={compromissoAlvo}
+          aoConsumirAbrirId={() => setCompromissoAlvo(null)}
         />
-      ) : (
+      )}
+      {aba === 'tarefas' && (
         <AbaTarefas
           sessao={sessao}
           buscaGlobal={buscaGlobal}
@@ -245,12 +265,237 @@ export function PaginaAgenda({ sessao, buscaGlobal }: Props) {
   );
 }
 
+// ================================================================ VISÃO GERAL (mês)
+// Combina compromissos (audiências, atendimentos...), tarefas e prazos (fatais, diligências e
+// publicações) num só calendário mensal, com filtro por carteira — no esquema da "Minha Mesa".
+type CategoriaItemMes = TipoCompromisso | 'fatal' | 'publicacao' | 'diligencia' | 'tarefa';
+
+const ROTULO_CATEGORIA: Record<CategoriaItemMes, string> = {
+  ...ROTULO_TIPO,
+  fatal: 'Prazo fatal',
+  publicacao: 'Publicação',
+  diligencia: 'Diligência',
+  tarefa: 'Tarefa',
+};
+const COR_CATEGORIA: Record<CategoriaItemMes, string> = {
+  atendimento: '#5b6472',
+  audiencia: 'var(--sl-acento)',
+  pericia: '#434a63',
+  outro: '#7d7362',
+  fatal: '#7a2b2b',
+  publicacao: '#1c2026',
+  diligencia: '#a9813f',
+  tarefa: '#3b6ea5',
+};
+
+interface ItemMes {
+  categoria: CategoriaItemMes;
+  texto: string;
+  detalhe?: string;
+  aoVer: () => void;
+}
+
+function AbaVisaoGeral({
+  aoAbrirCompromisso,
+  aoAbrirTarefa,
+  aoIrAgenda,
+}: {
+  aoAbrirCompromisso: (id: number) => void;
+  aoAbrirTarefa: () => void;
+  aoIrAgenda: () => void;
+}) {
+  const hoje = hojeIso();
+  const [ref, setRef] = useState(() => {
+    const [a, m] = hoje.split('-').map(Number);
+    return { ano: a, mes: m - 1 };
+  });
+  const [carteiras, setCarteiras] = useState<Carteira[]>([]);
+  const [carteiraFiltro, setCarteiraFiltro] = useState<string>('');
+  const [compromissos, setCompromissos] = useState<Compromisso[]>([]);
+  const [tarefas, setTarefas] = useState<Tarefa[]>([]);
+  const [prazos, setPrazos] = useState<Prazo[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+  const [diaSel, setDiaSel] = useState<string | null>(null);
+
+  useEffect(() => {
+    carteirasApi.listar(true).then((r) => setCarteiras(r.carteiras.filter((c) => c.ativa))).catch(() => setCarteiras([]));
+  }, []);
+
+  const dias = useMemo(() => gradeCalendarioMes(ref.ano, ref.mes).map((d) => ({ ...d, ehHoje: d.iso === hoje })), [ref, hoje]);
+  const primeiroDia = dias[0]?.iso ?? hoje;
+  const ultimoDia = dias[dias.length - 1]?.iso ?? hoje;
+  const nomeMes = useMemo(
+    () => new Date(Date.UTC(ref.ano, ref.mes, 1)).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    [ref],
+  );
+
+  async function carregar() {
+    setCarregando(true);
+    setErro(null);
+    try {
+      const carteira = carteiraFiltro ? Number(carteiraFiltro) : undefined;
+      // prazos é só pra quem é do jurídico (a secretaria não vê) — não deixa isso derrubar o resto da visão geral.
+      const [rc, rt, rp] = await Promise.all([
+        compromissosApi.listar({ de: inicioDoDiaIso(primeiroDia), ate: inicioDoDiaIso(somarDiasIso(ultimoDia, 1)), carteira }),
+        tarefasApi.listar('aberta', false, { de: primeiroDia, ate: ultimoDia, carteira }),
+        prazosApi.listar('todos', undefined, { de: primeiroDia, ate: ultimoDia, carteira }).catch(() => ({ prazos: [] })),
+      ]);
+      setCompromissos(rc.compromissos);
+      setTarefas(rt.tarefas);
+      setPrazos(rp.prazos);
+    } catch (err) {
+      setErro(erroTexto(err, 'Erro ao carregar a visão geral da agenda.'));
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  useEffect(() => {
+    void carregar();
+    setDiaSel(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primeiroDia, ultimoDia, carteiraFiltro]);
+
+  const porDia = useMemo(() => {
+    const mapa = new Map<string, ItemMes[]>();
+    const add = (iso: string, item: ItemMes) => {
+      if (!mapa.has(iso)) mapa.set(iso, []);
+      mapa.get(iso)!.push(item);
+    };
+    for (const c of compromissos) {
+      const iso = c.inicio.slice(0, 10);
+      add(iso, {
+        categoria: c.tipo,
+        texto: c.titulo || ROTULO_TIPO[c.tipo],
+        detalhe: `${horaCurta(c.inicio)}${c.cliente_nome ? ' · ' + c.cliente_nome : ''}`,
+        aoVer: () => aoAbrirCompromisso(c.id),
+      });
+    }
+    for (const t of tarefas) {
+      if (!t.vencimento) continue;
+      add(t.vencimento.slice(0, 10), {
+        categoria: 'tarefa',
+        texto: t.titulo,
+        detalhe: t.cliente_nome ?? undefined,
+        aoVer: aoAbrirTarefa,
+      });
+    }
+    for (const p of prazos) {
+      const verPrazo = () => window.dispatchEvent(new CustomEvent('rito:ir', { detail: 'prazos' }));
+      if (p.tipo === 'diligencia') {
+        add(p.vencimento.slice(0, 10), { categoria: 'diligencia', texto: p.descricao, detalhe: p.cliente_nome ?? undefined, aoVer: verPrazo });
+      } else {
+        add(p.vencimento.slice(0, 10), { categoria: 'fatal', texto: p.descricao, detalhe: p.cliente_nome ?? undefined, aoVer: verPrazo });
+        if (p.prazo_interno) add(p.prazo_interno.slice(0, 10), { categoria: 'fatal', texto: `${p.descricao} (interno)`, detalhe: p.cliente_nome ?? undefined, aoVer: verPrazo });
+      }
+      if (p.data_publicacao) add(p.data_publicacao.slice(0, 10), { categoria: 'publicacao', texto: p.descricao, detalhe: p.cliente_nome ?? undefined, aoVer: verPrazo });
+    }
+    return mapa;
+  }, [compromissos, tarefas, prazos, aoAbrirCompromisso, aoAbrirTarefa]);
+
+  const itensDoDiaSel = diaSel ? porDia.get(diaSel) ?? [] : [];
+
+  return (
+    <div className="space-y-4">
+      {erro && <AlertaErro texto={erro} onFechar={() => setErro(null)} />}
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <section className="xl:col-span-9 k-grupo k-pasta min-w-0">
+          <div className="k-agenda-barra">
+            <div className="flex items-center gap-1.5">
+              <button type="button" className="sl-icone-btn k-icone-borda" onClick={() => setRef((r) => (r.mes === 0 ? { ano: r.ano - 1, mes: 11 } : { ano: r.ano, mes: r.mes - 1 }))} aria-label="Mês anterior"><ChevronLeft className="w-4 h-4" /></button>
+              <button type="button" className="k-botao" onClick={() => { const [a, m] = hoje.split('-').map(Number); setRef({ ano: a, mes: m - 1 }); }}>Hoje</button>
+              <button type="button" className="sl-icone-btn k-icone-borda" onClick={() => setRef((r) => (r.mes === 11 ? { ano: r.ano + 1, mes: 0 } : { ano: r.ano, mes: r.mes + 1 }))} aria-label="Próximo mês"><ChevronRight className="w-4 h-4" /></button>
+              <h2 className="k-agenda-titulo" style={{ textTransform: 'capitalize' }}>{nomeMes}</h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <button type="button" onClick={aoIrAgenda} className="k-botao k-botao-escuro"><Plus className="w-4 h-4" /> Novo compromisso</button>
+            </div>
+          </div>
+
+          {carteiras.length > 0 && (
+            <div className="my-2">
+              <Chips
+                opcoes={[{ id: '', rotulo: 'Todas' }, ...carteiras.map((c) => ({ id: String(c.id), rotulo: c.nome }))]}
+                valor={carteiraFiltro}
+                onChange={setCarteiraFiltro}
+              />
+            </div>
+          )}
+
+          <div className="k-mes">
+            <div className="k-mes-cab">
+              {DIAS_SEMANA_CURTO.map((d) => <span key={d}>{d}</span>)}
+            </div>
+            <div className="k-mes-corpo">
+              {dias.map((d) => {
+                const itens = porDia.get(d.iso) ?? [];
+                return (
+                  <button
+                    key={d.iso}
+                    type="button"
+                    className="k-mes-dia"
+                    data-fora={!d.mesAtual}
+                    data-hoje={d.ehHoje}
+                    data-sel={diaSel === d.iso}
+                    disabled={!d.mesAtual}
+                    onClick={() => setDiaSel(d.iso === diaSel ? null : d.iso)}
+                  >
+                    {d.mesAtual && <b>{d.dia}</b>}
+                    {d.mesAtual && itens.slice(0, 2).map((it, i) => (
+                      <span key={i} className="k-mes-badge" style={{ background: COR_CATEGORIA[it.categoria] }}>{it.texto}</span>
+                    ))}
+                    {d.mesAtual && itens.length > 2 && <span className="k-mes-mais">+{itens.length - 2} mais</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {carregando && <div className="k-agenda-carregando" style={{ position: 'static', padding: '10px 0 0' }}>Carregando…</div>}
+          </div>
+
+          <div className="k-mes-legenda">
+            {(Object.keys(ROTULO_CATEGORIA) as CategoriaItemMes[]).map((cat) => (
+              <span key={cat}><i style={{ background: COR_CATEGORIA[cat] }} />{ROTULO_CATEGORIA[cat]}</span>
+            ))}
+          </div>
+        </section>
+
+        <aside className="xl:col-span-3 k-cartao space-y-3 xl:sticky xl:top-4 xl:mt-[18px]">
+          <h3 className="text-sm font-semibold text-[#1c2026]">
+            {diaSel ? formatarDataCurta(diaSel) : 'Escolha um dia'}
+          </h3>
+          {!diaSel && <p className="text-xs text-neutral-500">Clique num dia do mês para ver os compromissos, tarefas e prazos dele.</p>}
+          {diaSel && itensDoDiaSel.length === 0 && <p className="text-xs text-neutral-500">Nada marcado neste dia.</p>}
+          {diaSel && itensDoDiaSel.length > 0 && (
+            <div className="k-mes-painel">
+              {itensDoDiaSel.map((it, i) => (
+                <div key={i} className="k-mes-painel-item">
+                  <span className="k-mes-badge shrink-0" style={{ background: COR_CATEGORIA[it.categoria] }}>{ROTULO_CATEGORIA[it.categoria]}</span>
+                  <span className="k-mes-painel-texto">
+                    <b>{it.texto}</b>
+                    {it.detalhe && <><br /><span className="text-neutral-500">{it.detalhe}</span></>}
+                  </span>
+                  <button type="button" className="k-mes-painel-ver" onClick={it.aoVer}>ver</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
 interface PropsAba {
   sessao: SessaoRito;
   buscaGlobal: string;
   clientes: Cliente[];
   processos: ProcessoResumo[];
   equipe: MembroEquipe[];
+  /** id de um compromisso pra abrir assim que a aba montar (vindo da Visão geral) */
+  abrirId?: number | null;
+  aoConsumirAbrirId?: () => void;
 }
 
 // ================================================================ AGENDA
@@ -298,7 +543,7 @@ function formDoCompromisso(c: Compromisso): FormCompromisso {
   };
 }
 
-function AbaCompromissos({ sessao, buscaGlobal, clientes, processos, equipe }: PropsAba) {
+function AbaCompromissos({ sessao, buscaGlobal, clientes, processos, equipe, abrirId, aoConsumirAbrirId }: PropsAba) {
   const hoje = hojeIso();
   const [visao, setVisao] = useState<'semana' | 'lista'>('semana');
   const [semana, setSemana] = useState(0); // deslocamento em semanas a partir da atual
@@ -372,6 +617,13 @@ function AbaCompromissos({ sessao, buscaGlobal, clientes, processos, equipe }: P
     }
     void carregarDetalhe(selecionadoId);
   }, [selecionadoId]);
+
+  useEffect(() => {
+    if (!abrirId) return;
+    setVisao('lista');
+    setSelecionadoId(abrirId);
+    aoConsumirAbrirId?.();
+  }, [abrirId]);
 
   const filtrados = useMemo(() => {
     const q = buscaGlobal.trim().toLowerCase();
