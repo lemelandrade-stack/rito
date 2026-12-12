@@ -12,10 +12,13 @@ import { Botao, Modal, Vazio } from '../ui/kit';
 
 const CORES = ['#27272a', '#3f3f46', '#52525b', '#71717a', '#3f6212', '#1f3b57', '#7c2d12', '#581c87'];
 
-type Rascunho = Partial<Carteira> & { nome: string };
+export type Rascunho = Partial<Carteira> & { nome: string };
 const vazio = (): Rascunho => ({ nome: '', tipo: 'propria', cor: '#3f3f46' });
 
-export function CarteirasDoEscritorio({ alvoAcoes }: { alvoAcoes?: HTMLElement | null }) {
+// alvoAcoes: portal para o botão "Nova carteira" (usado quando a lista fica dentro de outra tela, ex.: Financeiro).
+// onAbrir: se passado, clicar num card chama isso (navega para a tela de detalhe) em vez de abrir o modal de edição
+// rápida — é o que a página Carteiras usa; sem ele, clicar abre o modal de sempre (edição completa ali mesmo).
+export function CarteirasDoEscritorio({ alvoAcoes, onAbrir }: { alvoAcoes?: HTMLElement | null; onAbrir?: (c: Carteira) => void }) {
   const [carteiras, setCarteiras] = useState<Carteira[]>([]);
   const [equipe, setEquipe] = useState<MembroEquipe[]>([]);
   const [editando, setEditando] = useState<Rascunho | null>(null);
@@ -40,6 +43,7 @@ export function CarteirasDoEscritorio({ alvoAcoes }: { alvoAcoes?: HTMLElement |
       const dados = { nome: r.nome, tipo: r.tipo, cor: r.cor, descricao: r.descricao, carteira_pai_id: r.carteira_pai_id, pasta_documentos_url: r.pasta_documentos_url };
       const resp = r.id ? await carteirasApi.atualizar(r.id, dados) : await carteirasApi.criar(dados);
       await carregar();
+      if (!r.id && onAbrir) { setEditando(null); onAbrir(resp.carteira); return; }
       setEditando({ ...resp.carteira });
     } catch (e) {
       setErro(e instanceof ErroApi ? e.message : 'Não foi possível salvar a carteira.');
@@ -77,7 +81,7 @@ export function CarteirasDoEscritorio({ alvoAcoes }: { alvoAcoes?: HTMLElement |
       {carteiras.length > 0 && (
         <div className="k-cargos">
           {carteiras.map((c) => (
-            <button key={c.id} type="button" className="k-cargo" onClick={() => { setErro(null); setEditando({ ...c }); }}>
+            <button key={c.id} type="button" className="k-cargo" onClick={() => (onAbrir ? onAbrir(c) : (setErro(null), setEditando({ ...c })))}>
               <div className="k-cargo-topo">
                 <span className="k-cargo-icone" style={{ background: c.cor || '#3f3f46' }}><Briefcase className="w-4 h-4" strokeWidth={1.8} /></span>
                 <div className="min-w-0 flex-1">
@@ -120,6 +124,30 @@ function EditorCarteira({ rascunho: r, carteiras, equipe, erro, salvando, onMuda
   onMudar: (r: Rascunho) => void; onSalvar: (r: Rascunho) => void; onApagar?: () => void; onFechar: () => void;
   onRecarregarRepasses: () => Promise<CarteiraRepasse[] | undefined>;
 }) {
+  return (
+    <Modal
+      titulo={r.id ? `Carteira: ${r.nome}` : r.nome ? `Nova carteira: ${r.nome}` : 'Nova carteira'}
+      onFechar={onFechar}
+      largura={760}
+      rodape={
+        <>
+          {onApagar && <Botao icone={Trash2} onClick={onApagar} disabled={salvando} className="mr-auto">Apagar carteira</Botao>}
+          <Botao onClick={onFechar}>Fechar</Botao>
+          <Botao escuro icone={Check} onClick={() => onSalvar(r)} disabled={salvando || !r.nome.trim()}>{salvando ? 'Salvando…' : 'Salvar carteira'}</Botao>
+        </>
+      }
+    >
+      <CamposCarteira rascunho={r} carteiras={carteiras} equipe={equipe} erro={erro} onMudar={onMudar} onRecarregarRepasses={onRecarregarRepasses} />
+    </Modal>
+  );
+}
+
+// o miolo do formulário (dados básicos + repasses), sem moldura — usado tanto no modal de edição rápida (lista de
+// carteiras) quanto embutido na aba "Configuração" da página de detalhe da carteira (components/CarteiraDetalhe.tsx).
+export function CamposCarteira({ rascunho: r, carteiras, equipe, erro, onMudar, onRecarregarRepasses }: {
+  rascunho: Rascunho; carteiras: Carteira[]; equipe: MembroEquipe[]; erro: string | null;
+  onMudar: (r: Rascunho) => void; onRecarregarRepasses: () => Promise<CarteiraRepasse[] | undefined>;
+}) {
   const [repasses, setRepasses] = useState<CarteiraRepasse[]>([]);
   const [erroRepasse, setErroRepasse] = useState<string | null>(null);
 
@@ -136,87 +164,74 @@ function EditorCarteira({ rascunho: r, carteiras, equipe, erro, salvando, onMuda
   }
 
   return (
-    <Modal
-      titulo={r.id ? `Carteira: ${r.nome}` : r.nome ? `Nova carteira: ${r.nome}` : 'Nova carteira'}
-      onFechar={onFechar}
-      largura={760}
-      rodape={
-        <>
-          {onApagar && <Botao icone={Trash2} onClick={onApagar} disabled={salvando} className="mr-auto">Apagar carteira</Botao>}
-          <Botao onClick={onFechar}>Fechar</Botao>
-          <Botao escuro icone={Check} onClick={() => onSalvar(r)} disabled={salvando || !r.nome.trim()}>{salvando ? 'Salvando…' : 'Salvar carteira'}</Botao>
-        </>
-      }
-    >
-      <div className="k-editor-cargo">
-        {erro && <div className="k-aviso-linha" data-tom="urgente">{erro}</div>}
-        <div className="k-editor-linha">
-          <label className="k-campo flex-1">
-            <span>Nome</span>
-            <input className="k-input" value={r.nome} maxLength={120} onChange={(e) => onMudar({ ...r, nome: e.target.value })} placeholder="Ex.: Advocacia Rabelo" autoFocus />
+    <div className="k-editor-cargo">
+      {erro && <div className="k-aviso-linha" data-tom="urgente">{erro}</div>}
+      <div className="k-editor-linha">
+        <label className="k-campo flex-1">
+          <span>Nome</span>
+          <input className="k-input" value={r.nome} maxLength={120} onChange={(e) => onMudar({ ...r, nome: e.target.value })} placeholder="Ex.: Advocacia Rabelo" autoFocus />
+        </label>
+        <div className="k-campo">
+          <span>Cor</span>
+          <div className="k-cores">
+            {CORES.map((c) => (
+              <button key={c} type="button" aria-label={`Cor ${c}`} data-ativo={r.cor === c} style={{ background: c }} onClick={() => onMudar({ ...r, cor: c })} />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="k-editor-linha">
+        <div className="k-campo flex-1">
+          <span>Tipo</span>
+          <div className="k-segmento">
+            {(Object.keys(TIPO_CARTEIRA) as TipoCarteira[]).map((id) => (
+              <button key={id} type="button" data-ativo={r.tipo === id} onClick={() => onMudar({ ...r, tipo: id })}>{TIPO_CARTEIRA[id]}</button>
+            ))}
+          </div>
+        </div>
+        {carteiras.length > 0 && (
+          <label className="k-campo">
+            <span>Dentro de</span>
+            <select className="k-select" value={r.carteira_pai_id ?? ''} onChange={(e) => onMudar({ ...r, carteira_pai_id: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">Nenhuma (carteira de topo)</option>
+              {carteiras.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+            </select>
           </label>
-          <div className="k-campo">
-            <span>Cor</span>
-            <div className="k-cores">
-              {CORES.map((c) => (
-                <button key={c} type="button" aria-label={`Cor ${c}`} data-ativo={r.cor === c} style={{ background: c }} onClick={() => onMudar({ ...r, cor: c })} />
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="k-editor-linha">
-          <div className="k-campo flex-1">
-            <span>Tipo</span>
-            <div className="k-segmento">
-              {(Object.keys(TIPO_CARTEIRA) as TipoCarteira[]).map((id) => (
-                <button key={id} type="button" data-ativo={r.tipo === id} onClick={() => onMudar({ ...r, tipo: id })}>{TIPO_CARTEIRA[id]}</button>
-              ))}
-            </div>
-          </div>
-          {carteiras.length > 0 && (
-            <label className="k-campo">
-              <span>Dentro de</span>
-              <select className="k-select" value={r.carteira_pai_id ?? ''} onChange={(e) => onMudar({ ...r, carteira_pai_id: e.target.value ? Number(e.target.value) : null })}>
-                <option value="">Nenhuma (carteira de topo)</option>
-                {carteiras.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-              </select>
-            </label>
-          )}
-        </div>
-        <label className="k-campo">
-          <span>Descrição</span>
-          <input className="k-input" value={r.descricao || ''} maxLength={500} onChange={(e) => onMudar({ ...r, descricao: e.target.value })} placeholder="Uma linha sobre esta frente de trabalho" />
-        </label>
-        <label className="k-campo">
-          <span>Pasta de documentos (link do Drive ou similar)</span>
-          <input className="k-input" value={r.pasta_documentos_url || ''} maxLength={500} onChange={(e) => onMudar({ ...r, pasta_documentos_url: e.target.value })} placeholder="https://…" />
-        </label>
-
-        {r.id ? (
-          <div className="k-campo">
-            <span>Repasses — quem recebe o quê do que entra nesta carteira</span>
-            {erroRepasse && <div className="k-aviso-linha" data-tom="urgente">{erroRepasse}</div>}
-            <div className="space-y-2">
-              {repasses.map((rp) => (
-                <LinhaRepasse
-                  key={rp.id}
-                  repasse={rp}
-                  carteiraId={r.id as number}
-                  onErro={setErroRepasse}
-                  onMudou={() => void recarregar()}
-                />
-              ))}
-              <NovaLinhaRepasse carteiraId={r.id as number} equipe={equipe} onErro={setErroRepasse} onCriado={() => void recarregar()} />
-            </div>
-            <small className={`k-campo-dica ${somaAtivos > 100.001 ? 'k-texto-urgente' : ''}`}>
-              {somaAtivos > 0 ? `Repassado: ${somaAtivos.toFixed(2)}% · fica com o escritório: ${Math.max(0, 100 - somaAtivos).toFixed(2)}%` : 'Sem repasse configurado: tudo fica com o escritório.'}
-            </small>
-          </div>
-        ) : (
-          <small className="k-campo-dica"><AlertTriangle className="w-3.5 h-3.5 inline mr-1" />Salve a carteira para configurar os repasses.</small>
         )}
       </div>
-    </Modal>
+      <label className="k-campo">
+        <span>Descrição</span>
+        <input className="k-input" value={r.descricao || ''} maxLength={500} onChange={(e) => onMudar({ ...r, descricao: e.target.value })} placeholder="Uma linha sobre esta frente de trabalho" />
+      </label>
+      <label className="k-campo">
+        <span>Pasta de documentos (link do Drive ou similar)</span>
+        <input className="k-input" value={r.pasta_documentos_url || ''} maxLength={500} onChange={(e) => onMudar({ ...r, pasta_documentos_url: e.target.value })} placeholder="https://…" />
+      </label>
+
+      {r.id ? (
+        <div className="k-campo">
+          <span>Repasses — quem recebe o quê do que entra nesta carteira</span>
+          {erroRepasse && <div className="k-aviso-linha" data-tom="urgente">{erroRepasse}</div>}
+          <div className="space-y-2">
+            {repasses.map((rp) => (
+              <LinhaRepasse
+                key={rp.id}
+                repasse={rp}
+                carteiraId={r.id as number}
+                onErro={setErroRepasse}
+                onMudou={() => void recarregar()}
+              />
+            ))}
+            <NovaLinhaRepasse carteiraId={r.id as number} equipe={equipe} onErro={setErroRepasse} onCriado={() => void recarregar()} />
+          </div>
+          <small className={`k-campo-dica ${somaAtivos > 100.001 ? 'k-texto-urgente' : ''}`}>
+            {somaAtivos > 0 ? `Repassado: ${somaAtivos.toFixed(2)}% · fica com o escritório: ${Math.max(0, 100 - somaAtivos).toFixed(2)}%` : 'Sem repasse configurado: tudo fica com o escritório.'}
+          </small>
+        </div>
+      ) : (
+        <small className="k-campo-dica"><AlertTriangle className="w-3.5 h-3.5 inline mr-1" />Salve a carteira para configurar os repasses.</small>
+      )}
+    </div>
   );
 }
 
