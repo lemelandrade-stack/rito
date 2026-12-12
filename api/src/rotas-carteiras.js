@@ -48,6 +48,40 @@ async function carregarRepasses(carteiraId) {
   return linhas(`${SELECT_REPASSE} WHERE r.carteira_id = $1 ORDER BY r.tipo, r.nome, us.nome`, [carteiraId]);
 }
 
+// visão integral da carteira: tudo que está vinculado a ela, para a tela de detalhe (clientes, processos, tarefas,
+// documentos) — além dos repasses, que já tinham sua própria consulta.
+async function carregarFicha(carteiraId) {
+  const clientes = await linhas(
+    `SELECT id, nome, tipo_pessoa, telefone, email, ativo FROM clientes WHERE carteira_id = $1 ORDER BY lower(nome)`,
+    [carteiraId],
+  );
+  const processos = await linhas(
+    `SELECT p.id, p.numero_cnj, p.tribunal, p.arquivado_em IS NOT NULL AS arquivado
+     FROM processos p WHERE EXISTS (
+       SELECT 1 FROM processo_clientes pc JOIN clientes c ON c.id = pc.cliente_id
+       WHERE pc.processo_id = p.id AND c.carteira_id = $1
+     ) ORDER BY p.criado_em DESC LIMIT 200`,
+    [carteiraId],
+  );
+  const tarefas = await linhas(
+    `SELECT t.id, t.titulo, t.vencimento, t.situacao, c.nome AS cliente_nome
+     FROM tarefas t LEFT JOIN clientes c ON c.id = t.cliente_id
+     WHERE t.situacao = 'aberta' AND (c.carteira_id = $1 OR EXISTS (
+       SELECT 1 FROM processo_clientes pc JOIN clientes c2 ON c2.id = pc.cliente_id
+       WHERE pc.processo_id = t.processo_id AND c2.carteira_id = $1
+     )) ORDER BY t.vencimento NULLS LAST LIMIT 200`,
+    [carteiraId],
+  );
+  const documentos = await linhas(
+    `SELECT d.id, d.titulo, d.nome_arquivo, d.cliente_id, c.nome AS cliente_nome, d.criado_em
+     FROM documentos_arquivos d JOIN clientes c ON c.id = d.cliente_id
+     WHERE c.carteira_id = $1 AND d.documento_pai_id IS NULL
+     ORDER BY d.criado_em DESC LIMIT 100`,
+    [carteiraId],
+  );
+  return { clientes, processos, tarefas, documentos };
+}
+
 // soma dos percentuais ativos da carteira, sem contar (opcionalmente) um repasse específico — usada para validar
 // que a soma não passa de 100% a cada criação/edição
 async function somaPercentuaisAtivos(carteiraId, ignorarId = null) {
@@ -97,7 +131,7 @@ export async function rotasCarteiras(req, caminho, corpo, u, params) {
     if (!atual) falha(404, 'Carteira não encontrada.');
     await exigirFaturar(u);
     if (m === 'GET') {
-      return [200, { carteira: atual, repasses: await carregarRepasses(id) }];
+      return [200, { carteira: atual, repasses: await carregarRepasses(id), ...(await carregarFicha(id)) }];
     }
     if (m === 'PATCH') {
       const d = dadosCarteira(corpo, true);

@@ -295,6 +295,12 @@ export async function rotasEscritorio(req, caminho, corpo, u, params) {
     const f = [];
     if (situacao !== 'todas') { vals.push(situacao); f.push(`t.situacao = $${vals.length}`); }
     if (params.get('responsavel') === 'eu' || !ehJuridico(u)) { vals.push(u.id); f.push(`(t.responsavel_id = $${vals.length} OR t.responsavel_id IS NULL)`); }
+    const carteira = inteiro(params.get('carteira'), { campo: 'carteira' });
+    if (carteira) {
+      vals.push(carteira);
+      f.push(`(c.carteira_id = $${vals.length} OR EXISTS (SELECT 1 FROM processo_clientes pc JOIN clientes c2 ON c2.id = pc.cliente_id
+        WHERE pc.processo_id = t.processo_id AND c2.carteira_id = $${vals.length}))`);
+    }
     return [200, { tarefas: await linhas(`SELECT t.*, r.nome AS responsavel_nome, c.nome AS cliente_nome, p.numero_cnj
       FROM tarefas t LEFT JOIN usuarios r ON r.id = t.responsavel_id LEFT JOIN clientes c ON c.id = t.cliente_id
       LEFT JOIN processos p ON p.id = t.processo_id ${f.length ? `WHERE ${f.join(' AND ')}` : ''}

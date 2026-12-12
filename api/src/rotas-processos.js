@@ -153,6 +153,11 @@ export async function rotasProcessos(req, caminho, corpo, u, params) {
     const add = (sql, v) => { valores.push(v); filtros.push(sql.replace('?', `$${valores.length}`)); };
     const cliente = inteiro(params.get('cliente'), { campo: 'cliente' });
     if (cliente) add('EXISTS (SELECT 1 FROM processo_clientes pc WHERE pc.processo_id = p.id AND pc.cliente_id = ?)', cliente);
+    const carteira = inteiro(params.get('carteira'), { campo: 'carteira' });
+    if (carteira) {
+      add(`EXISTS (SELECT 1 FROM processo_clientes pc JOIN clientes c ON c.id = pc.cliente_id
+        WHERE pc.processo_id = p.id AND c.carteira_id = ?)`, carteira);
+    }
     const resp = params.get('responsavel') === 'eu' ? u.id : inteiro(params.get('responsavel'), { campo: 'responsável' });
     if (resp) add('p.responsavel_id = ?', resp);
     const trib = params.get('tribunal');

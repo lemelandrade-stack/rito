@@ -48,6 +48,8 @@ export async function rotasDocumentos(req, caminho, corpo, u, params) {
     if (cli) { vals.push(cli); where.push(`d.cliente_id = $${vals.length}`); }
     const proc = inteiro(params.get('processo'), { campo: 'processo' });
     if (proc) { vals.push(proc); where.push(`d.processo_id = $${vals.length}`); }
+    const carteira = inteiro(params.get('carteira'), { campo: 'carteira' });
+    if (carteira) { vals.push(carteira); where.push(`c.carteira_id = $${vals.length}`); }
     if (!ehJuridico(u)) where.push('d.processo_id IS NULL');
     const lista = await linhas(
       `SELECT d.id, d.cliente_id, c.nome AS cliente_nome, d.processo_id, p.numero_cnj,

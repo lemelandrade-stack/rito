@@ -99,24 +99,37 @@ export async function rotasPecas(req, caminho, corpo, u, params) {
   }
 
   // ---------- modelos ----------
+  // modelos têm uma carteira dona ou não: sem filtro, mostra os modelos padrão + os gerais do escritório (sem
+  // carteira) — a lista de sempre. Com ?carteira=, mostra os modelos padrão (ponto de partida) + só os modelos
+  // DAQUELA parceria (o timbrado dela, que não é o timbrado da Letícia).
+  async function carteiraValida(id) {
+    if (!id) return null;
+    if (!(await linha('SELECT 1 FROM carteiras WHERE id = $1', [id]))) falha(400, 'Carteira não encontrada.');
+    return id;
+  }
   if (caminho === '/api/pecas/modelos' && m === 'GET') {
-    const proprios = await linhas('SELECT id, nome, tipo, descricao, criado_em FROM pecas_modelos ORDER BY nome');
+    const carteira = inteiro(params.get('carteira'), { campo: 'carteira' });
+    const proprios = await linhas(
+      `SELECT id, nome, tipo, descricao, carteira_id, criado_em FROM pecas_modelos WHERE ${carteira ? 'carteira_id = $1' : 'carteira_id IS NULL'} ORDER BY nome`,
+      carteira ? [carteira] : [],
+    );
     return [200, { modelos: [...MODELOS_PADRAO.map(({ conteudo, ...x }) => ({ ...x, padrao: true })), ...proprios.map((x) => ({ ...x, padrao: false }))] }];
   }
   if (caminho === '/api/pecas/modelos' && m === 'POST') {
-    // modelo do escritório: a partir de uma peça (de_peca) ou de um conteúdo
+    // modelo do escritório (ou de uma carteira/parceria): a partir de uma peça (de_peca) ou de um conteúdo
     const nome = texto(corpo.nome, { campo: 'o nome', max: 120, obrigatorio: true });
+    const carteiraId = await carteiraValida(inteiro(corpo.carteira_id, { campo: 'carteira' }));
     let conteudo;
     if (corpo.de_peca !== undefined) {
       const pc = await linha('SELECT conteudo FROM pecas WHERE id = $1', [inteiro(corpo.de_peca, { campo: 'peça', obrigatorio: true })]);
       if (!pc) falha(404, 'Peça não encontrada.');
       conteudo = pc.conteudo;
     } else conteudo = validarDoc(corpo.conteudo);
-    const novo = await linha(`INSERT INTO pecas_modelos (nome, tipo, descricao, conteudo, criado_por) VALUES ($1, $2, $3, $4, $5) RETURNING id, nome, tipo, descricao`,
-      [nome, opcao(corpo.tipo, TIPOS, { campo: 'tipo', padrao: 'peticao' }), texto(corpo.descricao, { campo: 'descrição', max: 300 }), JSON.stringify(conteudo), u.id]);
+    const novo = await linha(`INSERT INTO pecas_modelos (nome, tipo, descricao, conteudo, carteira_id, criado_por) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, nome, tipo, descricao, carteira_id`,
+      [nome, opcao(corpo.tipo, TIPOS, { campo: 'tipo', padrao: 'peticao' }), texto(corpo.descricao, { campo: 'descrição', max: 300 }), JSON.stringify(conteudo), carteiraId, u.id]);
     return [201, { modelo: novo }];
   }
-  // subir um modelo do escritório: .docx (Word), .txt ou .md → documento do editor. Com so_previa, só mostra o resultado.
+  // subir um modelo do escritório ou de uma carteira: .docx (Word), .txt ou .md → documento do editor. Com so_previa, só mostra o resultado.
   if (caminho === '/api/pecas/modelos/importar' && m === 'POST') {
     const nomeArquivo = texto(corpo.nome_arquivo, { campo: 'o nome do arquivo', max: 200, obrigatorio: true });
     const b64 = typeof corpo.conteudo_base64 === 'string' ? corpo.conteudo_base64.replace(/^data:[^,]*,/, '').replace(/\s+/g, '') : '';
@@ -124,9 +137,10 @@ export async function rotasPecas(req, caminho, corpo, u, params) {
     const imp = importarArquivo(Buffer.from(b64, 'base64'), nomeArquivo, { converter: corpo.converter_marcadores !== false });
     const previa = { campos: imp.campos, trocas: imp.trocas, avisos: imp.avisos, resumo: imp.resumo };
     if (corpo.so_previa === true) return [200, { ...previa, conteudo: imp.conteudo }];
+    const carteiraId = await carteiraValida(inteiro(corpo.carteira_id, { campo: 'carteira' }));
     const nome = texto(corpo.nome, { campo: 'o nome', max: 120 }) || nomeArquivo.replace(/\.[a-z0-9]+$/i, '').slice(0, 120);
-    const novo = await linha(`INSERT INTO pecas_modelos (nome, tipo, descricao, conteudo, criado_por) VALUES ($1, $2, $3, $4, $5) RETURNING id, nome, tipo, descricao, criado_em`,
-      [nome, opcao(corpo.tipo, TIPOS, { campo: 'tipo', padrao: 'peticao' }), texto(corpo.descricao, { campo: 'descrição', max: 300 }) || `Importado de ${nomeArquivo}`, JSON.stringify(imp.conteudo), u.id]);
+    const novo = await linha(`INSERT INTO pecas_modelos (nome, tipo, descricao, conteudo, carteira_id, criado_por) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, nome, tipo, descricao, carteira_id, criado_em`,
+      [nome, opcao(corpo.tipo, TIPOS, { campo: 'tipo', padrao: 'peticao' }), texto(corpo.descricao, { campo: 'descrição', max: 300 }) || `Importado de ${nomeArquivo}`, JSON.stringify(imp.conteudo), carteiraId, u.id]);
     return [201, { modelo: { ...novo, padrao: false }, ...previa }];
   }
   // ver um modelo (padrão ou do escritório) e trocar nome/descrição/tipo ou o conteúdo (a partir de uma peça)
