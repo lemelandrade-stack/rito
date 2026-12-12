@@ -36,6 +36,7 @@ import {
   BadgeCheck,
   MessagesSquare,
   HeartHandshake,
+  Layers,
 } from 'lucide-react';
 import { authApi, radarApi, type Notificacao, type SessaoRito } from './lib/api';
 import { atendimentoWhatsappApi } from './lib/api-atendimento';
@@ -65,6 +66,7 @@ import { verFaturamento } from './pages/Faturamento';
 import { podeFaturar } from './lib/api-faturamento';
 import { PaginaJurisprudencia } from './pages/Jurisprudencia';
 import { PaginaFinanceiro, type AcaoFin, type FiltroFin } from './pages/Financeiro';
+import { PaginaCarteiras } from './pages/Carteiras';
 import { PaginaRelatorios } from './pages/Relatorios';
 import { BuscaGlobal, type EscolhaBusca } from './components/BuscaGlobal';
 import { PaginaChatEquipe } from './pages/ChatEquipe';
@@ -114,6 +116,7 @@ const MENU: ItemMenu[] = [
   { id: 'jurisprudencia', rotulo: 'Jurisprudência', grupo: 'juridico', icone: BookMarked, visivel: (s) => s.permissoes.juridico },
   { id: 'jurimetria', rotulo: 'Jurimetria', grupo: 'gestao', icone: Scale, visivel: (s) => s.permissoes.advogado },
 
+  { id: 'carteiras', rotulo: 'Carteiras', grupo: 'gestao', icone: Layers, visivel: veFinanceiro },
   // Financeiro é um item só: contratos, recebimentos, horas, despesas e faturas ficam na lista única da tela
   { id: 'financeiro', rotulo: 'Financeiro', grupo: 'gestao', icone: Wallet, visivel: () => true },
   { id: 'honorarios', rotulo: 'Contratos e recebimentos', grupo: 'gestao', icone: Receipt, visivel: veFinanceiro },
@@ -137,7 +140,7 @@ const MODULO_DA_TELA: Partial<Record<SecaoDestino, ModuloCargo>> = {
   radar: 'radar', whatsapp: 'whatsapp', assistente: 'whatsapp', 'atendimento-whatsapp': 'whatsapp', agenda: 'agenda',
   clientes: 'clientes', contatos: 'clientes', campanhas: 'clientes', documentos: 'documentos',
   processos: 'processos', prazos: 'processos', intimacoes: 'intimacoes', pecas: 'pecas', peticoes: 'pecas', jurisprudencia: 'pecas',
-  financeiro: 'financeiro', honorarios: 'financeiro', horas: 'financeiro', despesas: 'financeiro', faturamento: 'financeiro',
+  financeiro: 'financeiro', honorarios: 'financeiro', horas: 'financeiro', despesas: 'financeiro', faturamento: 'financeiro', carteiras: 'financeiro',
   relatorios: 'relatorios', jurimetria: 'relatorios', equipes: 'equipe', equipe: 'equipe', auditoria: 'equipe', cargos: 'equipe', chat: 'chat',
 };
 for (const item of MENU) {
@@ -223,6 +226,14 @@ export function App() {
       setSecao('processos');
     };
     const ir = (e: Event) => { const d = (e as CustomEvent<string>).detail; if (d) { setCasoAberto(null); setSecao(d as SecaoDestino); } };
+    const abrirCliente = (e: Event) => {
+      const id = Number((e as CustomEvent<number>).detail);
+      if (!id) return;
+      setCasoAberto(null);
+      setSecao('clientes');
+      setClienteAlvo((c) => ({ id, n: (c?.n || 0) + 1 }));
+    };
+    window.addEventListener('rito:abrir-cliente', abrirCliente);
     const abrirPeca = (e: Event) => {
       const id = Number((e as CustomEvent<number>).detail);
       const url = new URL(window.location.href);
@@ -238,6 +249,7 @@ export function App() {
       window.removeEventListener('rito:abrir-processo', abrir);
       window.removeEventListener('rito:ir', ir);
       window.removeEventListener('rito:abrir-peca', abrirPeca);
+      window.removeEventListener('rito:abrir-cliente', abrirCliente);
     };
   }, []);
 
@@ -1041,6 +1053,7 @@ export function App() {
                   onAbrirCliente={(id) => escolherNaBusca({ tipo: 'clientes', id })}
                 />
               )}
+              {secao === 'carteiras' && <PaginaCarteiras sessao={sessao} />}
               {secao === 'relatorios' && <PaginaRelatorios sessao={sessao} />}
               {secao === 'jurimetria' && <Pagina><PaginaJurimetria /></Pagina>}
             </>
