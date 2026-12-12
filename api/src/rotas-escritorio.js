@@ -216,9 +216,26 @@ export async function rotasEscritorio(req, caminho, corpo, u, params) {
       vals.push(cli);
       f.push(`(z.cliente_id = $${vals.length} OR EXISTS (SELECT 1 FROM processo_clientes pc WHERE pc.processo_id = z.processo_id AND pc.cliente_id = $${vals.length}))`);
     }
+    const carteira = inteiro(params.get('carteira'), { campo: 'carteira' });
+    if (carteira) {
+      vals.push(carteira);
+      f.push(`(EXISTS (SELECT 1 FROM clientes cz WHERE cz.id = z.cliente_id AND cz.carteira_id = $${vals.length})
+        OR EXISTS (SELECT 1 FROM processo_clientes pc JOIN clientes c2 ON c2.id = pc.cliente_id
+          WHERE pc.processo_id = z.processo_id AND c2.carteira_id = $${vals.length}))`);
+    }
     if (params.get('responsavel') === 'eu') { vals.push(u.id); f.push(`z.responsavel_id = $${vals.length}`); }
     const ate = data(params.get('ate'), { campo: 'até' });
-    if (ate) { vals.push(ate); f.push(`z.vencimento <= $${vals.length}`); }
+    const de = data(params.get('de'), { campo: 'de' });
+    if (de && ate) {
+      // janela de um período (ex.: a Agenda pedindo um mês): entra se QUALQUER uma das 3 datas do prazo cair nela.
+      vals.push(de, ate);
+      const iDe = vals.length - 1, iAte = vals.length;
+      f.push(`((z.vencimento BETWEEN $${iDe} AND $${iAte})
+        OR (z.data_publicacao BETWEEN $${iDe} AND $${iAte})
+        OR (z.prazo_interno BETWEEN $${iDe} AND $${iAte}))`);
+    } else if (ate) {
+      vals.push(ate); f.push(`z.vencimento <= $${vals.length}`);
+    }
     // o corte (LIMIT) vem depois de priorizar: abertos, e entre eles os da última semana em diante. Antes, ordenado só
     // por vencimento, 500 prazos antigos enchiam a lista e os desta semana sumiam do painel sem aviso.
     vals.push(hoje(new Date(), (await lerAjustes()).fuso));
@@ -248,9 +265,28 @@ export async function rotasEscritorio(req, caminho, corpo, u, params) {
       vencimento = calcularVencimento(inicio, dias, { diasUteis: uteis, feriados: (await lerAjustes()).feriados, calendario });
     }
     const responsavel = await exigirMembro(inteiro(corpo.responsavel_id, { campo: 'responsável' }) ?? u.id, u.conta_id);
-    const prazo = await linha(`INSERT INTO prazos (processo_id, cliente_id, descricao, inicio, dias, dias_uteis, vencimento, responsavel_id, criado_por)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`, [processoId, clienteId, descricao, inicio, dias, uteis, vencimento, responsavel, u.id]);
+    const tipo = opcao(corpo.tipo, ['fatal', 'diligencia'], { campo: 'tipo', padrao: 'fatal' });
+    const dataPublicacao = data(corpo.data_publicacao, { campo: 'a publicação' });
+    const prazoInterno = data(corpo.prazo_interno, { campo: 'o prazo interno' });
+    const prazo = await linha(`INSERT INTO prazos (processo_id, cliente_id, descricao, inicio, dias, dias_uteis, vencimento, responsavel_id, criado_por, tipo, data_publicacao, prazo_interno)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+      [processoId, clienteId, descricao, inicio, dias, uteis, vencimento, responsavel, u.id, tipo, dataPublicacao, prazoInterno]);
     return [201, { prazo }];
+  }
+
+  if ((r = caminho.match(/^\/api\/prazos\/(\d+)$/)) && m === 'PATCH') {
+    exigirAdvogado(u);
+    const id = Number(r[1]);
+    const z = await linha('SELECT 1 FROM prazos WHERE id = $1', [id]);
+    if (!z) falha(404, 'Prazo não encontrado.');
+    const c = {};
+    if (corpo.descricao !== undefined) c.descricao = texto(corpo.descricao, { campo: 'a descrição', max: 300, obrigatorio: true });
+    if (corpo.responsavel_id !== undefined) c.responsavel_id = await exigirMembro(inteiro(corpo.responsavel_id, { campo: 'responsável' }), u.conta_id);
+    if (corpo.tipo !== undefined) c.tipo = opcao(corpo.tipo, ['fatal', 'diligencia'], { campo: 'tipo' });
+    if (corpo.data_publicacao !== undefined) c.data_publicacao = data(corpo.data_publicacao, { campo: 'a publicação' });
+    if (corpo.prazo_interno !== undefined) c.prazo_interno = data(corpo.prazo_interno, { campo: 'o prazo interno' });
+    const [sql, vals] = montarUpdate('prazos', id, c);
+    return [200, { prazo: await linha(sql, vals) }];
   }
 
   if ((r = caminho.match(/^\/api\/prazos\/(\d+)\/(cumprir|perdido|reabrir|adiar|historico)$/))) {
@@ -301,6 +337,10 @@ export async function rotasEscritorio(req, caminho, corpo, u, params) {
       f.push(`(c.carteira_id = $${vals.length} OR EXISTS (SELECT 1 FROM processo_clientes pc JOIN clientes c2 ON c2.id = pc.cliente_id
         WHERE pc.processo_id = t.processo_id AND c2.carteira_id = $${vals.length}))`);
     }
+    const de = data(params.get('de'), { campo: 'de' });
+    const ate = data(params.get('ate'), { campo: 'até' });
+    if (de) { vals.push(de); f.push(`t.vencimento >= $${vals.length}`); }
+    if (ate) { vals.push(ate); f.push(`t.vencimento <= $${vals.length}`); }
     return [200, { tarefas: await linhas(`SELECT t.*, r.nome AS responsavel_nome, c.nome AS cliente_nome, p.numero_cnj
       FROM tarefas t LEFT JOIN usuarios r ON r.id = t.responsavel_id LEFT JOIN clientes c ON c.id = t.cliente_id
       LEFT JOIN processos p ON p.id = t.processo_id ${f.length ? `WHERE ${f.join(' AND ')}` : ''}
